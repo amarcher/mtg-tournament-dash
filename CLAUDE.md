@@ -71,6 +71,22 @@ The current entry points are: `/leagues/[slug]/claim` (primary onboarding — cr
 6. Call `revalidatePath` for any page route whose data changed.
 7. Add coverage to `scripts/verify.ts` so the action is exercised end-to-end.
 
+## When creating wizard portrait imagery
+
+Applies to a new Wizardize theme (`src/lib/wizard-types.ts` + the prompt in `src/lib/wizard.ts`) and to reworking a character's prompt. Start from the set's real card art, not from memory:
+
+1. **Look at the set's card art.** Pull art crops from Scryfall (`api.scryfall.com/cards/search?q=set:<code>`, `unique=art`, the `art_crop` URL), including the cards for each character in the pack.
+2. **Reverse-engineer it into a prompt.** Note the rendering style (medium, line, shading, palette, lighting, effects), each character's outfit and props, and their poses.
+3. **Describe it as you would to reproduce it:** concrete shapes, materials and placement (for example, the Buster Sword is a cleaver-like slab of gunmetal steel, the same width down to a squared, angled tip). Take poses from the cards, since an invented pose may be one FLUX can't draw.
+4. **Offer that as the prompt, then add the "get my visage onto it" part:** the player's own face, skin tone, age, gender and hair, with only the outfit, props and setting from the art.
+
+Then render it against the image-gen server before opening a PR, on varied faces, not just `scripts/fixtures/test-selfie.jpg` (a light-skinned bearded man). `/generate` on the same server makes synthetic selfies (dark skin, a child, an older person, glasses, curly hair). Lessons from the Final Fantasy theme:
+
+- Name the traits to keep, never example values: "grey hair, glasses, wrinkles" painted grey hair, glasses and wrinkles onto every face.
+- A character's name can pull FLUX to the canon face; describe the outfit without the name when it does.
+- Cartoon/anime styles lighten dark skin and de-age faces far more than the painted themes do. Show the person that trade-off; don't decide it silently.
+- Shapes that are partly hidden (a sword on someone's back) get split into two objects. Prefer poses where the prop is fully in view.
+
 ## Running the LAN demo
 
 `npm run lan` on the host machine builds + serves on `0.0.0.0:3002` and prints the LAN URL. macOS may prompt to allow incoming connections — accept. Phones on the same Wi-Fi can then scan the QR code in the broadcast header to land on the claim page without typing the IP.

@@ -263,8 +263,10 @@ const STAR_TREK_DETAILS: Record<StarTrekArchetype, string> = {
 
 // Costumes only, never hair or faces: the identity lock keeps the player's own
 // hair, so Cloud's spikes and Sephiroth's silver mane are left out on purpose.
-// Cloud is turned to show his back: facing the viewer, FLUX drew the sword
-// blade-up over the shoulder or shrank it to an ordinary sword.
+// Cloud's pose and blade shape come from the set's Cloud cards (resting the
+// sword across the shoulders, as on Cloud, Ex-SOLDIER). Every back-carry
+// wording split the sword in two: a grip over one shoulder and a blade over
+// the other, or two blades crossed in an X.
 // Hats and helmets are pushed back so the face stays in view (a black mage's
 // face is canonically shadowed, which FLUX would otherwise copy). Red XIII
 // and the moogle are costumes: as full transforms FLUX drew a plain lion and a
@@ -277,7 +279,7 @@ const STAR_TREK_DETAILS: Record<StarTrekArchetype, string> = {
 // use kept every test face but did not look like the set's cards.
 const FINAL_FANTASY_DETAILS: Record<FinalFantasyArchetype, string> = {
   "Cloud Strife":
-    "Cloud Strife, the mercenary ex-SOLDIER: a dark navy sleeveless knit top, a single steel pauldron on one shoulder, a brown leather belt harness, standing three-quarters turned away and looking back over their shoulder at the viewer so their face is fully visible, an enormous slab-like broadsword with two round holes near the hilt strapped across their back, its grip above their right shoulder and its huge blade pointing down toward the ground behind them, the green-lit smokestacks of Midgar's Mako reactors behind them",
+    "Cloud Strife, the mercenary ex-SOLDIER: a dark navy sleeveless knit top, a single steel pauldron on one shoulder, a brown leather belt harness, facing the viewer, the Buster Sword, one enormous cleaver-like broadsword: a flat slab of dark gunmetal steel with a bright sharpened edge, the same width all the way down to a squared, angled tip, a raised rectangular plate with two round holes near the small block-shaped guard, and a long wrapped grip, one gloved hand gripping its handle beside their head while the flat of the huge blade rests across the backs of their shoulders behind their neck and sticks out past their other shoulder, the green-lit smokestacks of Midgar's Mako reactors behind them",
   "Tifa Lockhart":
     "Tifa Lockhart's martial-artist outfit: a white tank top with black suspenders, red-and-black fighting gloves raised in a ready stance near their shoulder, a warm lamplit slum bar with bottles on the shelves behind them",
   "Aerith Gainsborough":
