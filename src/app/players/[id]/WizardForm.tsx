@@ -180,6 +180,11 @@ function FormBody({
               Join the crew as a Starfleet officer, Vulcan, Klingon, android, or Borg.
             </p>
           )}
+          {theme === "final-fantasy" && (
+            <p className="mt-1 text-xs text-zinc-400">
+              The Final Fantasy VII party and Sephiroth, plus classic jobs, a chocobo knight and a moogle.
+            </p>
+          )}
         </div>
         <div>
           <label htmlFor="wizard-archetype" className="mb-1 block text-xs font-medium uppercase tracking-wide text-zinc-400">

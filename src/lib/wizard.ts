@@ -17,6 +17,7 @@ import {
   THEME_FALLBACK_ARCHETYPE,
   archetypeForTheme,
   WIZARD_ARCHETYPES,
+  type FinalFantasyArchetype,
   type HobbitArchetype,
   type LotrArchetype,
   type MarvelArchetype,
@@ -260,6 +261,47 @@ const STAR_TREK_DETAILS: Record<StarTrekArchetype, string> = {
     "a Borg drone's gear: black segmented biomechanical armor, small metallic implants at the temple and along one cheek with green indicator lights, both eyes and the central face unobstructed, a Borg cube interior with green-lit geometric conduits behind them; no exposed tissue or body horror",
 };
 
+// Costumes only, never hair or faces: the identity lock keeps the player's own
+// hair, so Cloud's spikes and Sephiroth's silver mane are left out on purpose.
+// Cloud is turned to show his back: facing the viewer, FLUX drew the sword
+// blade-up over the shoulder or shrank it to an ordinary sword.
+// Hats and helmets are pushed back so the face stays in view (a black mage's
+// face is canonically shadowed, which FLUX would otherwise copy). Red XIII
+// and the moogle are costumes: as full transforms FLUX drew a plain lion and a
+// faceless moogle. The anime style the set's art uses pulls hard toward the
+// canon faces (Tifa and Aerith came out as themselves), hence the cosplay
+// framing and the explicit list of what stays the player's own.
+const FINAL_FANTASY_DETAILS: Record<FinalFantasyArchetype, string> = {
+  "Cloud Strife":
+    "Cloud Strife, the mercenary ex-SOLDIER: a dark navy sleeveless knit top, a single steel pauldron on one shoulder, a brown leather belt harness, standing three-quarters turned away and looking back over their shoulder at the viewer so their face is fully visible, an enormous slab-like broadsword with two round holes near the hilt strapped across their back, its grip above their right shoulder and its huge blade pointing down toward the ground behind them, the green-lit smokestacks of Midgar's Mako reactors behind them",
+  "Tifa Lockhart":
+    "Tifa Lockhart's martial-artist outfit: a white tank top with black suspenders, red-and-black fighting gloves raised in a ready stance near their shoulder, a warm lamplit slum bar with bottles on the shelves behind them",
+  "Aerith Gainsborough":
+    "the flower-selling healer's outfit of the last of the Cetra: a cropped red jacket over a long pink tunic, a pink ribbon tied into their own hair, a slender healer's staff and a basket of yellow lilies, a ruined church with sunlight falling on a bed of yellow and white flowers behind them",
+  "Barret Wallace":
+    "Barret Wallace, the leader of AVALANCHE: a dark sleeveless vest over a fitted shirt, olive cargo strap and dog tags, a heavy mechanical gun-arm prosthetic raised beside them, a gritty Midgar slum street under the metal plate behind them",
+  "Vincent Valentine":
+    "Vincent Valentine, the brooding gunslinger: a tattered high-collared crimson cloak with buckled straps, a red headband, a gleaming golden gauntlet with pointed fingers, a long triple-barreled revolver, a dim candlelit mansion basement with a closed coffin behind them",
+  "Yuffie Kisaragi":
+    "the outfit of a materia-hunting ninja from Wutai: a green sleeveless ninja top with a forehead protector, an armguard on one arm, a giant flat four-pointed throwing star as wide as their shoulders held up beside them, pagodas and cherry blossoms of Wutai behind them",
+  "Red XIII":
+    "Red XIII, the wise beast of Cosmo Canyon: a flame-red lion's-mane pelt worn as a hood, its thick mane framing their face and spilling over their shoulders, an eagle-feather headdress tied into the mane, glowing red tribal markings on their cheeks, ornate golden bracelets, a flickering flame-tipped tail curling over one shoulder, the red-rock canyon and its great bonfire under a starry sky behind them",
+  Sephiroth:
+    "Sephiroth, the legendary SOLDIER: a long black leather coat with silver pauldrons and crossed chest straps, the impossibly long thin blade of the Masamune held upright beside them, a single black wing unfurling behind one shoulder, the burning town of Nibelheim behind them",
+  "black mage":
+    "a classic black mage: a wide-brimmed pointed straw hat tilted back so their whole face stays clearly lit and visible, a deep-blue high-collared mage coat with yellow trim, a gnarled staff, a crackling ball of fire and lightning in one hand, a starry crystal cavern behind them",
+  "white mage":
+    "a classic white mage: a flowing white hooded robe with red triangular trim along the hem and sleeves, the hood lowered to frame their face, a slender healing staff, soft green healing light swirling from their open palm, a sunlit crystal shrine behind them",
+  dragoon:
+    "a dragoon: sleek dark-blue dragon-scaled plate armor, a horned dragon-faced helm tucked under one arm so their whole face and hair are bare, a long ornate lance over one shoulder, mid-leap against a sky of soaring dragons over a stone fortress behind them",
+  summoner:
+    "a summoner: layered ceremonial robes in white, blue and gold with long patterned sleeves, a carved summoner's staff hung with charms, a towering winged summoned beast silhouetted in luminous blue light behind them, a misty temple of glowing pyreflies",
+  "chocobo knight":
+    "a chocobo knight: light leather riding armor with a yellow feathered cape and riding gloves, a big friendly yellow chocobo bird with fluffy plumage nuzzling beside their shoulder, rolling green fields and a windmill behind them",
+  moogle:
+    "a plush moogle costume: a fluffy cream-white kigurumi with the hood up framing their face, a bobbing red pom-pom on an antenna above the hood, tiny purple bat wings on the back, a little mail satchel over one shoulder, a cozy wooden airship cabin behind them",
+};
+
 // Characters whose transformation must rebuild the face itself (bark, fur,
 // scales, feathers, chitin — not skin). The strict identity lock overpowers
 // the costume clause and FLUX errs human, so these swap it for a softer
@@ -268,6 +310,7 @@ const STAR_TREK_DETAILS: Record<StarTrekArchetype, string> = {
 const FULL_TRANSFORM_ARCHETYPES: Record<PortraitTheme, ReadonlySet<string>> = {
   "star-trek": new Set(),
   standard: new Set(),
+  "final-fantasy": new Set(),
   tmnt: new Set([
     "Splinter", "Bebop", "Rocksteady",
   ]),
@@ -295,6 +338,7 @@ const TRANSFORM_THEME_DETAILS: Record<
   hobbit: HOBBIT_DETAILS,
   tmnt: TMNT_DETAILS,
   "reality-fracture": REALITY_FRACTURE_DETAILS,
+  "final-fantasy": FINAL_FANTASY_DETAILS,
 };
 
 export function buildWizardPrompt(
@@ -310,6 +354,16 @@ export function buildWizardPrompt(
       `Add ${STAR_TREK_DETAILS[character]}.${extra} ` +
       "Preserve their own face rather than replacing it with an actor's likeness. Only apply the alien, android, or cybernetic accents explicitly described; otherwise keep their facial features and skin tone unchanged. " +
       "Shoulders-up portrait, painterly oil-painting style, dramatic starship lighting. Family-friendly science-fiction adventure, no blood or gore."
+    );
+  }
+  if (theme === "final-fantasy") {
+    const character = archetypeForTheme(theme, archetype) as FinalFantasyArchetype;
+    const extra = freeform?.trim() ? ` Also: ${freeform.trim()}.` : "";
+    return (
+      "Redraw this exact person cosplaying a Final Fantasy character. They keep their own gender, face shape, facial hair, hair color, hairstyle, skin tone, age and expression exactly as in the photo; only the outfit, props and setting come from the character. " +
+      `Add ${FINAL_FANTASY_DETAILS[character]}.${extra} ` +
+      "Render it as official Final Fantasy key art: polished Japanese anime JRPG illustration with clean confident line art, smooth cel-shaded skin, glossy expressive eyes with bright highlights, vivid saturated jewel-tone colors, glowing rim light, sparkling magic particles and sweeping streaks of light. " +
+      "Draw their own face in that anime style, never the game character's face. Shoulders-up portrait, no text or lettering. Family-friendly fantasy adventure, no blood or gore."
     );
   }
   if (theme === "tmnt") archetype = archetypeForTheme(theme, archetype);
