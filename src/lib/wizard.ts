@@ -270,7 +270,11 @@ const STAR_TREK_DETAILS: Record<StarTrekArchetype, string> = {
 // and the moogle are costumes: as full transforms FLUX drew a plain lion and a
 // faceless moogle. The anime style the set's art uses pulls hard toward the
 // canon faces (Tifa and Aerith came out as themselves), hence the cosplay
-// framing and the explicit list of what stays the player's own.
+// framing. Name the traits to keep without example values: "grey hair,
+// glasses, wrinkles" gave every face grey hair, glasses and wrinkles.
+// Known trade-off, chosen deliberately: the anime look still lightens dark
+// skin and makes older players younger; the painted style the other themes
+// use kept every test face but did not look like the set's cards.
 const FINAL_FANTASY_DETAILS: Record<FinalFantasyArchetype, string> = {
   "Cloud Strife":
     "Cloud Strife, the mercenary ex-SOLDIER: a dark navy sleeveless knit top, a single steel pauldron on one shoulder, a brown leather belt harness, standing three-quarters turned away and looking back over their shoulder at the viewer so their face is fully visible, an enormous slab-like broadsword with two round holes near the hilt strapped across their back, its grip above their right shoulder and its huge blade pointing down toward the ground behind them, the green-lit smokestacks of Midgar's Mako reactors behind them",
@@ -360,10 +364,11 @@ export function buildWizardPrompt(
     const character = archetypeForTheme(theme, archetype) as FinalFantasyArchetype;
     const extra = freeform?.trim() ? ` Also: ${freeform.trim()}.` : "";
     return (
-      "Redraw this exact person cosplaying a Final Fantasy character. They keep their own gender, face shape, facial hair, hair color, hairstyle, skin tone, age and expression exactly as in the photo; only the outfit, props and setting come from the character. " +
+      "Repaint the person in this exact photo cosplaying a Final Fantasy character, keeping their skin tone, age, gender, face, hair and expression exactly as in the photo; only the outfit, props and setting change. " +
+      "Their skin color matches the photo exactly. " +
       `Add ${FINAL_FANTASY_DETAILS[character]}.${extra} ` +
-      "Render it as official Final Fantasy key art: polished Japanese anime JRPG illustration with clean confident line art, smooth cel-shaded skin, glossy expressive eyes with bright highlights, vivid saturated jewel-tone colors, glowing rim light, sparkling magic particles and sweeping streaks of light. " +
-      "Draw their own face in that anime style, never the game character's face. Shoulders-up portrait, no text or lettering. Family-friendly fantasy adventure, no blood or gore."
+      "Painted like Magic: The Gathering Final Fantasy card art: a polished anime-influenced digital painting with crisp outlines, vivid saturated jewel-tone colors, glowing rim light, sparkles and sweeping streaks of light. " +
+      "Shoulders-up portrait, no text or lettering. Family-friendly fantasy adventure, no blood or gore."
     );
   }
   if (theme === "tmnt") archetype = archetypeForTheme(theme, archetype);

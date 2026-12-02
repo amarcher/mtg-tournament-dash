@@ -335,11 +335,11 @@ describe("Final Fantasy portraits", () => {
   it.each(FINAL_FANTASY_ARCHETYPES)("draws the player as %s in the set's anime key-art style", (character) => {
     const prompt = buildWizardPrompt("final-fantasy", character, "  a Materia orb  ");
     expect(prompt).toContain("cosplaying a Final Fantasy character");
-    expect(prompt).toContain("keep their own gender, face shape, facial hair");
-    expect(prompt).toContain("anime JRPG illustration");
-    expect(prompt).toContain("never the game character's face");
+    expect(prompt).toContain("keeping their skin tone, age, gender, face, hair and expression exactly as in the photo");
+    expect(prompt).toContain("Their skin color matches the photo exactly.");
+    expect(prompt).toContain("anime-influenced digital painting");
     expect(prompt).toContain("Also: a Materia orb.");
-    expect(prompt).not.toMatch(/oil-painting|Fully transform|undefined/);
+    expect(prompt).not.toMatch(/oil-painting|Fully transform|glasses|wrinkles|undefined/);
   });
 
   it("keeps the names that pull toward the canon face out of the costume text", () => {
