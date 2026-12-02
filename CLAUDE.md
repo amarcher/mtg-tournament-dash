@@ -85,7 +85,7 @@ Then render it against the image-gen server before opening a PR, on varied faces
 - Name the traits to keep, never example values: "grey hair, glasses, wrinkles" painted grey hair, glasses and wrinkles onto every face.
 - A character's name can pull FLUX to the canon face; describe the outfit without the name when it does.
 - Cartoon/anime styles lighten dark skin and de-age faces far more than the painted themes do. Show the person that trade-off; don't decide it silently.
-- Shapes that are partly hidden (a sword on someone's back) get split into two objects. Prefer poses where the prop is fully in view.
+- Props that are partly hidden (a sword on someone's back, or one passing behind the head) get split into two objects. Prefer poses where the prop is in view from end to end, and describe its shape in a few words: listing its parts (guard, plate, grip) gets them drawn as separate pieces.
 
 ## Running the LAN demo
 

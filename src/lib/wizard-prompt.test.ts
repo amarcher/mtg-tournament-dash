@@ -347,7 +347,7 @@ describe("Final Fantasy portraits", () => {
     expect(buildWizardPrompt("final-fantasy", "Yuffie Kisaragi")).not.toContain("Yuffie");
     expect(buildWizardPrompt("final-fantasy", "moogle")).toContain("hood up framing their face");
     expect(buildWizardPrompt("final-fantasy", "black mage")).toContain("whole face stays clearly lit");
-    expect(buildWizardPrompt("final-fantasy", "Cloud Strife")).toContain("rests across the backs of their shoulders");
+    expect(buildWizardPrompt("final-fantasy", "Cloud Strife")).toContain("resting on that same shoulder");
   });
 });
 
