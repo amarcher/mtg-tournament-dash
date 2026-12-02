@@ -6,6 +6,7 @@ import {
   TMNT_ARCHETYPES,
   REALITY_FRACTURE_ARCHETYPES,
   STAR_TREK_ARCHETYPES,
+  FINAL_FANTASY_ARCHETYPES,
   LOTR_ARCHETYPES,
   MARVEL_ARCHETYPES,
   PORTRAIT_THEMES,
@@ -315,6 +316,38 @@ describe("Star Trek portraits", () => {
       expect(buildWizardPrompt("star-trek", character)).toContain("both eyes and the central face unobstructed");
     }
     expect(buildWizardPrompt("star-trek", "Jean-Luc Picard", "  ")).not.toContain("Also:");
+  });
+});
+
+describe("Final Fantasy portraits", () => {
+  it("is offered but not the default, and falls back to Cloud", () => {
+    expect(isPortraitTheme("final-fantasy")).toBe(true);
+    expect(DEFAULT_PORTRAIT_THEME).not.toBe("final-fantasy");
+    for (const character of FINAL_FANTASY_ARCHETYPES) {
+      expect(archetypeForTheme("final-fantasy", character)).toBe(character);
+    }
+    expect(archetypeForTheme("final-fantasy", "Spock")).toBe("Cloud Strife");
+    expect(buildWizardPrompt("final-fantasy", "unknown")).toBe(
+      buildWizardPrompt("final-fantasy", "Cloud Strife")
+    );
+  });
+
+  it.each(FINAL_FANTASY_ARCHETYPES)("draws the player as %s in the set's anime key-art style", (character) => {
+    const prompt = buildWizardPrompt("final-fantasy", character, "  a Materia orb  ");
+    expect(prompt).toContain("cosplaying a Final Fantasy character");
+    expect(prompt).toContain("keeping their skin tone, age, gender, face, hair and expression exactly as in the photo");
+    expect(prompt).toContain("Their skin color matches the photo exactly.");
+    expect(prompt).toContain("anime-influenced digital painting");
+    expect(prompt).toContain("Also: a Materia orb.");
+    expect(prompt).not.toMatch(/oil-painting|Fully transform|glasses|wrinkles|undefined/);
+  });
+
+  it("keeps the names that pull toward the canon face out of the costume text", () => {
+    expect(buildWizardPrompt("final-fantasy", "Aerith Gainsborough")).not.toContain("Aerith");
+    expect(buildWizardPrompt("final-fantasy", "Yuffie Kisaragi")).not.toContain("Yuffie");
+    expect(buildWizardPrompt("final-fantasy", "moogle")).toContain("hood up framing their face");
+    expect(buildWizardPrompt("final-fantasy", "black mage")).toContain("whole face stays clearly lit");
+    expect(buildWizardPrompt("final-fantasy", "Cloud Strife")).toContain("resting on that same shoulder");
   });
 });
 

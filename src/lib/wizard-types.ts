@@ -117,9 +117,31 @@ export const STAR_TREK_ARCHETYPES = [
 
 export type StarTrekArchetype = (typeof STAR_TREK_ARCHETYPES)[number];
 
+// The Final Fantasy set spans the whole series but leans hardest on VII, so
+// the pack is the VII party and Sephiroth plus the classic jobs that recur
+// across the set (mages, dragoon, summoner) and its two mascots.
+export const FINAL_FANTASY_ARCHETYPES = [
+  "Cloud Strife",
+  "Tifa Lockhart",
+  "Aerith Gainsborough",
+  "Barret Wallace",
+  "Vincent Valentine",
+  "Yuffie Kisaragi",
+  "Red XIII",
+  "Sephiroth",
+  "black mage",
+  "white mage",
+  "dragoon",
+  "summoner",
+  "chocobo knight",
+  "moogle",
+] as const;
+
+export type FinalFantasyArchetype = (typeof FINAL_FANTASY_ARCHETYPES)[number];
+
 // A theme is a themed pack of selectable archetypes; the player picks the
 // theme first, then a character within it.
-export const PORTRAIT_THEMES = ["star-trek", "standard", "lotr", "marvel", "hobbit", "tmnt", "reality-fracture"] as const;
+export const PORTRAIT_THEMES = ["star-trek", "standard", "lotr", "marvel", "hobbit", "tmnt", "reality-fracture", "final-fantasy"] as const;
 
 export type PortraitTheme = (typeof PORTRAIT_THEMES)[number];
 
@@ -131,6 +153,7 @@ export const PORTRAIT_THEME_LABELS: Record<PortraitTheme, string> = {
   hobbit: "The Hobbit",
   tmnt: "Teenage Mutant Ninja Turtles",
   "reality-fracture": "Reality Fracture",
+  "final-fantasy": "Final Fantasy",
 };
 
 export const THEME_ARCHETYPES: Record<PortraitTheme, readonly string[]> = {
@@ -141,6 +164,7 @@ export const THEME_ARCHETYPES: Record<PortraitTheme, readonly string[]> = {
   hobbit: HOBBIT_ARCHETYPES,
   tmnt: TMNT_ARCHETYPES,
   "reality-fracture": REALITY_FRACTURE_ARCHETYPES,
+  "final-fantasy": FINAL_FANTASY_ARCHETYPES,
 };
 
 // What the wizardize form pre-selects. Hardcoded to the current draft's set
@@ -155,6 +179,7 @@ export const THEME_FALLBACK_ARCHETYPE: Record<PortraitTheme, string> = {
   hobbit: "hobbit burglar",
   tmnt: "Leonardo",
   "reality-fracture": "the Theorist",
+  "final-fantasy": "Cloud Strife",
 };
 
 export function isPortraitTheme(value: unknown): value is PortraitTheme {
