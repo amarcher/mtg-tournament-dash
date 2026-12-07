@@ -1,4 +1,4 @@
-import type { TeamNames, TeamSide } from "@/lib/team-draft";
+import { TEAM_SIDES, type TeamNames, type TeamSide } from "@/lib/team-draft";
 import { TEAM_STYLES } from "./TeamChip";
 
 export type DraftSeat = {
@@ -23,12 +23,13 @@ export function DraftSeating({
 }: {
   seats: DraftSeat[];
   setName?: string | null;
-  /** When set, the pod is a team draft: seats alternate and rings are tinted. */
+  /** When set, the pod is a team draft: seats rotate by team and rings are tinted. */
   teamNames?: TeamNames | null;
   className?: string;
 }) {
   const n = seats.length;
   const radius = 34;
+  const sides = TEAM_SIDES.filter((side) => seats.some((seat) => seat.team === side));
   // Shrink avatars as the pod grows so neighbors never overlap.
   const avatarCqi = Math.min(18, ((2 * Math.PI * radius) / Math.max(n, 1)) * 0.68);
 
@@ -48,14 +49,15 @@ export function DraftSeating({
         )}
         {teamNames && (
           <div className="mt-[1cqi] flex max-w-[85%] flex-wrap items-center justify-center gap-x-[1.6cqi] gap-y-[0.4cqi] text-[2.2cqi] font-medium">
-            <span className="inline-flex items-center gap-[0.6cqi] text-sky-300">
-              <span className="h-[1.3cqi] w-[1.3cqi] rounded-full bg-sky-400" />
-              {teamNames.a}
-            </span>
-            <span className="inline-flex items-center gap-[0.6cqi] text-fuchsia-300">
-              <span className="h-[1.3cqi] w-[1.3cqi] rounded-full bg-fuchsia-400" />
-              {teamNames.b}
-            </span>
+            {sides.map((side) => (
+              <span
+                key={side}
+                className={`inline-flex items-center gap-[0.6cqi] ${TEAM_STYLES[side].text}`}
+              >
+                <span className={`h-[1.3cqi] w-[1.3cqi] rounded-full ${TEAM_STYLES[side].dot}`} />
+                {teamNames[side]}
+              </span>
+            ))}
           </div>
         )}
         <div className="mt-[1.2cqi] max-w-[85%] text-[2.3cqi] uppercase tracking-[0.12em] text-zinc-500">

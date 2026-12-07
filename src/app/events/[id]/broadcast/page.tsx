@@ -14,8 +14,7 @@ import {
 import { draftSeatOrder } from "@/lib/draft-seating";
 import {
   computeTeamStandings,
-  splitTeams,
-  teamDraftSeatOrder,
+  teamDraftSeating,
   teamNamesFor,
 } from "@/lib/team-draft";
 import { qrDataUrl } from "@/lib/qr";
@@ -48,7 +47,10 @@ export default async function BroadcastPage({
   );
   const teamByPlayer = new Map(roster.map((r) => [r.playerId, r.team]));
   const teams = isTeamDraft
-    ? { names: teamNamesFor(event), score: computeTeamStandings(standings) }
+    ? {
+        names: teamNamesFor(event),
+        score: computeTeamStandings(standings, event.teamCount),
+      }
     : null;
 
   const finalRanking: FinalRankingPlayer[] =
@@ -161,13 +163,10 @@ export default async function BroadcastPage({
   if (!round && event.status === "draft" && isTeamDraft) {
     // Team draft seating doesn't depend on pairings — alternate the sides
     // as soon as the organizer has placed everyone.
-    const split = splitTeams(roster);
-    if (split.unassigned.length === 0 && split.a.length > 0 && split.b.length > 0) {
+    const seating = teamDraftSeating(roster, event.teamCount);
+    if (seating) {
       const byId = new Map(roster.map((r) => [r.playerId, r]));
-      draftSeats = teamDraftSeatOrder(
-        split.a.map((r) => r.playerId),
-        split.b.map((r) => r.playerId)
-      ).map((pid) => {
+      draftSeats = seating.map((pid) => {
         const r = byId.get(pid)!;
         return {
           playerId: r.playerId,

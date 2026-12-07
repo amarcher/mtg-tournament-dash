@@ -6,6 +6,7 @@ import { AppChrome } from "@/app/components/AppChrome";
 import { OrganizerGate } from "@/app/components/OrganizerGate";
 import { isLeagueOrganizer } from "@/lib/authz";
 import { readOrganizerModeCookie } from "@/lib/organizer-mode";
+import { THREE_TEAM_ROUNDS } from "@/lib/team-draft";
 
 export const dynamic = "force-dynamic";
 
@@ -94,7 +95,7 @@ export default async function NewLeagueEventPage({
           <legend className="mb-2 block text-sm font-medium text-zinc-300">
             Format
           </legend>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-2 sm:grid-cols-3">
             <label className="flex cursor-pointer items-start gap-3 rounded-md border border-zinc-800 bg-zinc-900 p-3 has-[:checked]:border-amber-500/60 has-[:checked]:bg-amber-500/10">
               <input
                 type="radio"
@@ -127,8 +128,24 @@ export default async function NewLeagueEventPage({
                 </span>
               </span>
             </label>
+            <label className="flex cursor-pointer items-start gap-3 rounded-md border border-zinc-800 bg-zinc-900 p-3 has-[:checked]:border-amber-500/60 has-[:checked]:bg-amber-500/10">
+              <input
+                type="radio"
+                name="format"
+                value="three_team_draft"
+                className="mt-1 h-4 w-4 accent-amber-500"
+              />
+              <span>
+                <span className="block font-medium">Three-team draft</span>
+                <span className="block text-xs text-zinc-400">
+                  Three teams seated A-B-C. Every match is against another
+                  team, over {THREE_TEAM_ROUNDS} rounds; byes rotate between
+                  teams and don&apos;t count. Headcount must divide by three.
+                </span>
+              </span>
+            </label>
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-4">
+          <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-3">
             <div>
               <label htmlFor="team-a-name" className="mb-1 block text-xs font-medium uppercase tracking-wide text-sky-300">
                 Team A name
@@ -155,9 +172,23 @@ export default async function NewLeagueEventPage({
                 className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 focus:border-amber-500 focus:outline-none"
               />
             </div>
-            <p className="col-span-2 -mt-2 text-xs text-zinc-500">
-              Team names only apply to a team draft. Teams start balanced by
-              ELO; rearrange them on the manage page.
+            <div>
+              <label htmlFor="team-c-name" className="mb-1 block text-xs font-medium uppercase tracking-wide text-lime-300">
+                Team C name
+              </label>
+              <input
+                id="team-c-name"
+                name="teamCName"
+                placeholder="Team C"
+                maxLength={40}
+                autoComplete="off"
+                className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 focus:border-amber-500 focus:outline-none"
+              />
+            </div>
+            <p className="col-span-2 -mt-2 text-xs text-zinc-500 sm:col-span-3">
+              Team names only apply to a team draft, and Team C only to a
+              three-team draft. Teams start balanced by ELO; rearrange them on
+              the manage page.
             </p>
           </div>
         </fieldset>

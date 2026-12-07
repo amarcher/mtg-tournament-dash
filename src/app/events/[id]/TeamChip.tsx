@@ -23,6 +23,14 @@ export const TEAM_STYLES: Record<
     text: "text-fuchsia-300",
     badge: "bg-fuchsia-400 text-zinc-950",
   },
+  // Lime, not emerald: emerald already marks wins and live matches.
+  c: {
+    dot: "bg-lime-400",
+    ring: "ring-lime-400/80",
+    chip: "border-lime-400/40 bg-lime-400/15 text-lime-200",
+    text: "text-lime-300",
+    badge: "bg-lime-400 text-zinc-950",
+  },
 };
 
 export function TeamChip({

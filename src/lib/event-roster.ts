@@ -93,7 +93,7 @@ export async function addPlayerToEventRoster({
 
 export type RemoveRosterResult =
   | { mode: "removed" }
-  | { mode: "dropped"; byesGranted: number };
+  | { mode: "dropped"; forfeits: number; byesGranted: number };
 
 /**
  * Take a player off an event's roster. Domain core — the organizer-gated
@@ -101,11 +101,14 @@ export type RemoveRosterResult =
  *
  * - Draft event: they were never part of it — delete the seat outright.
  * - Active event: mark them dropped. Every completed result stays (standings,
- *   ELO); future pairings exclude them; each unfinished match they're in
- *   converts to a bye for the opponent (3 match points, counted 2-0, no ELO —
- *   the standard bye semantics). A pending-round bye stays pending so the
- *   round confirm sweep resolves it; an active-round bye resolves on the spot
- *   so the round can still close.
+ *   ELO); future pairings exclude them.
+ *   - A match already under way is a forfeit: it stays a match between the
+ *     two of them, recorded as a 2-0 win for the opponent, so it counts like
+ *     any other win and loss (including for a team draft's totals, which
+ *     leave byes out). No ELO moves — nothing was decided over the board.
+ *   - A match in a round that hasn't started yet converts to a bye for the
+ *     opponent instead: they never sat down. It stays pending so the round
+ *     confirm sweep resolves it; re-rolling the round redraws it.
  */
 export async function removePlayerFromEventRoster({
   eventId,
@@ -166,9 +169,10 @@ export async function removePlayerFromEventRoster({
     );
 
   let byesGranted = 0;
+  let forfeits = 0;
   for (const { match, roundStatus } of openMatches) {
     // Game rows (if the round already dealt them) are void either way — a
-    // converted bye scores as 2-0 regardless of any half-played game.
+    // forfeit or converted bye scores 2-0 regardless of any half-played game.
     await db.delete(games).where(eq(games.matchId, match.id));
 
     const opponentId =
@@ -180,29 +184,44 @@ export async function removePlayerFromEventRoster({
     }
 
     if (roundStatus === "active") {
+      const completedAt = new Date();
       await db
         .update(matches)
         .set({
-          playerAId: opponentId,
-          playerBId: null,
           status: "complete",
           winnerId: opponentId,
-          completedAt: new Date(),
+          isDraw: false,
+          completedAt,
         })
         .where(eq(matches.id, match.id));
+      // Two untouched-life game rows stamped with the match's completion:
+      // the same shape as an organizer-entered sweep, so game-win % reads
+      // 2-0 and clearing the result treats them as synthesized.
+      await db.insert(games).values(
+        [1, 2].map((gameNumber) => ({
+          matchId: match.id,
+          gameNumber,
+          playerALife: event.startingLife,
+          playerBLife: event.startingLife,
+          winnerId: opponentId,
+          completedAt,
+        }))
+      );
       await publish(eventId, {
         type: "match_complete",
         matchId: match.id,
         winnerId: opponentId,
       });
-    } else {
-      await db
-        .update(matches)
-        .set({ playerAId: opponentId, playerBId: null, winnerId: null })
-        .where(eq(matches.id, match.id));
+      forfeits += 1;
+      continue;
     }
+
+    await db
+      .update(matches)
+      .set({ playerAId: opponentId, playerBId: null, winnerId: null })
+      .where(eq(matches.id, match.id));
     byesGranted += 1;
   }
 
-  return { mode: "dropped", byesGranted };
+  return { mode: "dropped", forfeits, byesGranted };
 }
