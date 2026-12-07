@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import type { EventMessage } from "@/lib/pubsub";
 import {
@@ -276,7 +276,11 @@ export function BroadcastClient({
             {event.name}
           </h1>
           <div className="mt-0.5 text-[0.65rem] uppercase tracking-[0.2em] text-zinc-500 sm:text-xs">
-            {teams && <span className="text-sky-300/80">Team draft · </span>}
+            {teams && (
+              <span className="text-sky-300/80">
+                {teams.score.order.length === 3 ? "Three-team draft" : "Team draft"} ·{" "}
+              </span>
+            )}
             {isEventComplete
               ? "Final results"
               : currentRoundNumber
@@ -322,7 +326,7 @@ export function BroadcastClient({
             {teams && <TeamScoreboard teams={teams} final />}
             <FinalRanking
               players={finalRanking}
-              teams={teams ? { names: teams.names, winner: teams.score.leader } : null}
+              teams={teams}
             />
           </>
         ) : draftSeats.length > 0 ? (
@@ -420,9 +424,11 @@ export function BroadcastClient({
 }
 
 /**
- * Team-draft score strip: match wins side by side, game wins underneath as
- * the tiebreak. `final` swaps the "leads" caption for "wins" and grows the
- * numbers for the results screen.
+ * Team-draft score strip: match wins side by side (byes left out), game wins
+ * underneath as the tiebreak. Sides stay in letter order so nobody's column
+ * jumps mid-event; a three-team strip labels each side's place instead.
+ * `final` swaps the "leads" caption for "wins" and grows the numbers for the
+ * results screen.
  */
 function TeamScoreboard({
   teams,
@@ -440,10 +446,14 @@ function TeamScoreboard({
       return `${leader} ${final ? "wins" : "leads"} on game wins`;
     return `${leader} ${final ? "wins" : "leads"}`;
   })();
+  const sides = [...score.order].sort();
+  const threeTeams = sides.length === 3;
   const side = (s: TeamSide) => {
     const rec = score[s];
     const leading = score.leader === s;
     const st = TEAM_STYLES[s];
+    const place = score.places[s];
+    const tiedPlace = sides.filter((x) => score.places[x] === place).length > 1;
     return (
       <div
         className={`flex min-w-0 flex-1 flex-col items-center rounded-xl px-3 py-2 ${
@@ -465,17 +475,27 @@ function TeamScoreboard({
           {rec.draws > 0 ? `${rec.wins}-${rec.losses}-${rec.draws}` : `${rec.wins}-${rec.losses}`} ·
           games {rec.gameWins}-{rec.gameLosses}
         </div>
+        {threeTeams && score.decidedBy !== "none" && (
+          <div className="mt-0.5 text-[0.6rem] font-semibold uppercase tracking-[0.2em] text-zinc-400">
+            {tiedPlace ? `= ${ordinalPlace(place)}` : ordinalPlace(place)}
+          </div>
+        )}
       </div>
     );
   };
   return (
     <section className="shrink-0 rounded-2xl border border-zinc-800 bg-zinc-900 px-3 py-2 sm:px-5">
       <div className="flex items-stretch gap-2">
-        {side("a")}
-        <div className="flex flex-col items-center justify-center px-1 text-zinc-600">
-          <span className="text-2xl font-light">–</span>
-        </div>
-        {side("b")}
+        {sides.map((s, i) => (
+          <Fragment key={s}>
+            {i > 0 && (
+              <div className="flex flex-col items-center justify-center px-1 text-zinc-600">
+                <span className="text-2xl font-light">–</span>
+              </div>
+            )}
+            {side(s)}
+          </Fragment>
+        ))}
       </div>
       <div
         className={`mt-1 text-center text-[0.65rem] uppercase tracking-[0.25em] ${
@@ -486,6 +506,10 @@ function TeamScoreboard({
       </div>
     </section>
   );
+}
+
+function ordinalPlace(n: number): string {
+  return n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`;
 }
 
 function RoundTimer({

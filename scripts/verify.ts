@@ -2241,8 +2241,8 @@ async function runRosterAmendmentPass() {
   );
   assert(p3bIds.has(pD.id), "reinstated player returns to the pairings");
 
-  // Drop mid-ACTIVE-round: the live match flips to a completed bye on the
-  // spot so the round can still close.
+  // Drop mid-ACTIVE-round: the live match is a forfeit — completed on the
+  // spot as a 2-0 win for the opponent, so the round can still close.
   await confirmRoundAction(event.id);
   const round3 = await getCurrentRound(event.id);
   const r3Matches = await getRoundMatches(round3!.id);
@@ -2256,23 +2256,35 @@ async function runRosterAmendmentPass() {
     eventId: event.id,
     playerId: victim,
   });
-  assert(liveDrop.mode === "dropped", "dropping mid-active-round works");
+  assert(
+    liveDrop.mode === "dropped" && liveDrop.forfeits === 1 && liveDrop.byesGranted === 0,
+    "dropping mid-active-round records one forfeit, no bye"
+  );
   const [flipped] = await db
     .select()
     .from(matches)
     .where(eq(matches.id, liveMatch!.match.id));
   assert(
     flipped.status === "complete" &&
-      flipped.playerAId === survivor &&
-      flipped.playerBId === null &&
-      flipped.winnerId === survivor,
-    "live match flips to a completed bye for the opponent"
+      flipped.playerAId === victim &&
+      flipped.playerBId === survivor &&
+      flipped.winnerId === survivor &&
+      !flipped.isDraw,
+    "live match completes as a win for the opponent, both players kept"
   );
   const flippedGames = await db
     .select()
     .from(games)
     .where(eq(games.matchId, flipped.id));
-  assert(flippedGames.length === 0, "the dead match's game rows are cleared");
+  assert(
+    flippedGames.length === 2 && flippedGames.every((g) => g.winnerId === survivor),
+    "the forfeit is scored as a 2-0 sweep"
+  );
+  const forfeitElo = await db
+    .select()
+    .from(eloChanges)
+    .where(eq(eloChanges.matchId, flipped.id));
+  assert(forfeitElo.length === 0, "the forfeit moves no ELO");
 
   // The round can still close, and the event can still end with everyone
   // (dropped included) placed.
@@ -2284,6 +2296,13 @@ async function runRosterAmendmentPass() {
     await applyGameWinner({ matchId: m.id, winnerId: m.playerAId });
   }
   await completeRoundAction(event.id);
+  const r3Standings = await getEventStandings(event.id);
+  const survivorRow = r3Standings.find((s) => s.playerId === survivor)!;
+  const victimRow = r3Standings.find((s) => s.playerId === victim)!;
+  assert(
+    survivorRow.opponentsFaced.includes(victim) && victimRow.losses >= 1,
+    "the forfeit counts as a played win and loss, not a bye"
+  );
   await endEventAction(event.id);
   const finalRoster = await getEventRoster(event.id);
   assert(
@@ -2558,6 +2577,154 @@ async function runTeamDraftPass() {
   );
   console.log(
     `    Team A ${mts.a.wins}–${mts.b.wins} Team B  (games ${mts.a.gameWins}–${mts.b.gameWins}, decided by game wins)`
+  );
+}
+
+/**
+ * Three-team draft: nine players as three teams of three, three rounds, every
+ * table cross-team, one bye a round rotating across the teams, byes left off
+ * the team totals, and a 1st/2nd/3rd ranking. Also flips the team count back
+ * and forth on a draft event.
+ */
+async function runThreeTeamDraftPass() {
+  console.log("\n--- three-team draft pass ---");
+  await cleanup();
+
+  const { event, players: testPlayers } = await setupEvent(9);
+  ok(`set up 9-player event ${event.id.slice(0, 8)} for a three-team draft`);
+  const byName = new Map(testPlayers.map((p) => [p.displayName, p.id]));
+  const pid = (n: number) => byName.get(`${PREFIX}P${n}`)!;
+  const rosterSplit = async () => splitTeams(await getEventRoster(event.id));
+  const setFormat = (format: string) =>
+    updateEventAction(
+      makeFormData({
+        eventId: event.id,
+        name: `${PREFIX}event`,
+        format,
+        teamAName: "Goblins",
+        teamBName: "Elves",
+        teamCName: "Dragons",
+      })
+    );
+
+  // === 1. format flips ===
+  await setFormat("three_team_draft");
+  let ev = await getEvent(event.id);
+  assert(ev.format === "team_draft" && ev.teamCount === 3, "three-team draft stored as team_draft × 3");
+  assert(ev.teamCName === "Dragons", "team C name stored");
+  assert(ev.totalRounds === 3, "three teams → 3 rounds");
+  let split = await rosterSplit();
+  assert(
+    split.a.length === 3 && split.b.length === 3 && split.c.length === 3,
+    "format flip seeded a balanced 3/3/3 split"
+  );
+  await setFormat("team_draft");
+  ev = await getEvent(event.id);
+  split = await rosterSplit();
+  assert(ev.teamCount === 2 && ev.teamCName === null, "back to two teams clears team C");
+  assert(split.c.length === 0 && split.a.length + split.b.length === 9, "two-team flip re-deals onto A and B only");
+  assert(ev.totalRounds === 5, "two teams of 5/4 → 5 rounds");
+  await setFormat("three_team_draft");
+  split = await rosterSplit();
+  assert(
+    split.a.length === 3 && split.b.length === 3 && split.c.length === 3,
+    "three-team flip re-deals 3/3/3"
+  );
+
+  // === 2. explicit sides and the size guard ===
+  const sideOf = (n: number) => (n <= 3 ? "a" : n <= 6 ? "b" : "c");
+  const assign = (overrides: Record<number, string> = {}) => {
+    const entries: Record<string, string> = { eventId: event.id };
+    for (let n = 1; n <= 9; n++) entries[`team:${pid(n)}`] = overrides[n] ?? sideOf(n);
+    return setEventTeamsAction(makeFormData(entries));
+  };
+  await assign({ 9: "a" });
+  try {
+    await previewNextRoundAction(event.id);
+    fail("preview with 4/3/2 teams should throw");
+  } catch (e) {
+    assert(
+      e instanceof Error && e.message.includes("same size"),
+      "preview with uneven three teams throws 'same size'"
+    );
+  }
+  await assign();
+  split = await rosterSplit();
+  assert(
+    [1, 2, 3].every((n) => split.a.some((p) => p.playerId === pid(n))) &&
+      [7, 8, 9].every((n) => split.c.some((p) => p.playerId === pid(n))),
+    "explicit assignment: P1-P3 → a, P4-P6 → b, P7-P9 → c"
+  );
+  const teamOf = new Map(
+    (await getEventRoster(event.id)).map((r) => [r.playerId, r.team])
+  );
+
+  // === 3. three rounds: Dragons win every match, Goblins beat Elves ===
+  const seen = new Set<string>();
+  const byeTeams: string[] = [];
+  const pairCounts = new Map<string, number>();
+  for (let r = 1; r <= 3; r++) {
+    await startNextRoundAction(event.id);
+    const round = await getCurrentRound(event.id);
+    const ms = await getRoundMatches(round!.id);
+    const real = ms.filter((m) => m.playerB !== null);
+    const byes = ms.filter((m) => m.playerB === null);
+    assert(real.length === 4 && byes.length === 1, `R${r}: 4 tables and 1 bye`);
+    byeTeams.push(teamOf.get(byes[0].playerA.id)!);
+    for (const { match, playerA, playerB } of real) {
+      const ta = teamOf.get(playerA.id)!;
+      const tb = teamOf.get(playerB!.id)!;
+      assert(ta < tb, `R${r}: ${playerA.displayName} (${ta}) vs ${playerB!.displayName} (${tb}) is cross-team, earlier team on side A`);
+      const k = [playerA.id, playerB!.id].sort().join("|");
+      assert(!seen.has(k), `R${r}: ${playerA.displayName} vs ${playerB!.displayName} is not a rematch`);
+      seen.add(k);
+      pairCounts.set(`${ta}${tb}`, (pairCounts.get(`${ta}${tb}`) ?? 0) + 1);
+      const winner = tb === "c" ? playerB!.id : playerA.id;
+      await applyGameWinner({ matchId: match.id, winnerId: winner });
+      await applyGameWinner({ matchId: match.id, winnerId: winner });
+    }
+    await completeRoundAction(event.id);
+    ok(`R${r}: played and closed (bye: team ${byeTeams[r - 1]})`);
+  }
+  assert([...byeTeams].sort().join("") === "abc", `byes rotated across all three teams (${byeTeams.join(",")})`);
+  assert(
+    pairCounts.get("ab") === 4 && pairCounts.get("ac") === 4 && pairCounts.get("bc") === 4,
+    `each pair of teams met 4 times (ab ${pairCounts.get("ab")}, ac ${pairCounts.get("ac")}, bc ${pairCounts.get("bc")})`
+  );
+
+  // === 4. final ranking ===
+  ev = await getEvent(event.id);
+  assert(ev.status === "complete", "three-team draft auto-completed after round 3");
+  const standings = await getEventStandings(event.id);
+  const ts = computeTeamStandings(standings, 3);
+  assert(
+    ts.a.wins === 4 && ts.b.wins === 0 && ts.c.wins === 8,
+    `team wins leave byes out: a=${ts.a.wins} b=${ts.b.wins} c=${ts.c.wins}`
+  );
+  assert(
+    standings.filter((s) => s.team === "b").reduce((n, s) => n + s.wins, 0) === 1,
+    "the Elves' bye still counts on its player's own line"
+  );
+  assert(
+    ts.order.join("") === "cab" && ts.places.c === 1 && ts.places.a === 2 && ts.places.b === 3,
+    "Dragons 1st, Goblins 2nd, Elves 3rd"
+  );
+  assert(ts.leader === "c" && ts.decidedBy === "match_wins", "Dragons win on match wins");
+  assert(
+    standings.slice(0, 3).every((s) => s.team === "c") &&
+      standings.slice(3, 6).every((s) => s.team === "a") &&
+      standings.slice(6).every((s) => s.team === "b"),
+    "standings list the teams in finishing order"
+  );
+  const finalRoster = await getEventRoster(event.id);
+  assert(
+    finalRoster
+      .filter((p) => p.finalStanding !== null && p.finalStanding <= 3)
+      .every((p) => p.team === "c"),
+    "final_standing 1..3 are all Dragons"
+  );
+  console.log(
+    `    Dragons ${ts.c.wins} · Goblins ${ts.a.wins} · Elves ${ts.b.wins}  (match wins, byes excluded)`
   );
 }
 
@@ -4173,6 +4340,7 @@ async function main() {
   await runBonusGamePass();
   await runRosterAmendmentPass();
   await runTeamDraftPass();
+  await runThreeTeamDraftPass();
 
   await cleanup();
   ok("post-clean test rows");

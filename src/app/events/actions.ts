@@ -61,12 +61,17 @@ import {
   type LockedPair,
 } from "@/lib/pairings/swiss";
 import { earlyLockBlocker, lockablePlayers } from "@/lib/pairings/early";
-import { generateTeamDraftPairings } from "@/lib/pairings/team-draft";
+import {
+  generateTeamDraftPairings,
+  generateThreeTeamPairings,
+} from "@/lib/pairings/team-draft";
 import {
   balancedTeamSplit,
-  isTeamSide,
   randomTeamSplit,
+  sidesFor,
   splitTeams,
+  THREE_TEAM_ROUNDS,
+  type TeamCount,
   type TeamSide,
 } from "@/lib/team-draft";
 import { outcomeAtTime } from "@/lib/time-call";
@@ -172,10 +177,18 @@ import { MAX_SERIES_COUNT } from "@/lib/recurrence";
 const SUPPORTED_FORMATS = ["swiss", "team_draft"] as const;
 type SupportedFormat = (typeof SUPPORTED_FORMATS)[number];
 
-function parseFormat(raw: FormDataEntryValue | null): SupportedFormat {
+/**
+ * The format pickers offer "three_team_draft" as its own choice; it is a
+ * team draft with `team_count` 3.
+ */
+function parseFormatChoice(raw: FormDataEntryValue | null): {
+  format: SupportedFormat;
+  teamCount: TeamCount;
+} {
   const v = String(raw ?? "swiss");
+  if (v === "three_team_draft") return { format: "team_draft", teamCount: 3 };
   if ((SUPPORTED_FORMATS as readonly string[]).includes(v))
-    return v as SupportedFormat;
+    return { format: v as SupportedFormat, teamCount: 2 };
   throw new Error("Unsupported tournament format");
 }
 
@@ -187,7 +200,7 @@ function parseTeamName(raw: FormDataEntryValue | null): string | null {
 export async function createEventAction(formData: FormData) {
   const leagueId = String(formData.get("leagueId") ?? "");
   const name = String(formData.get("name") ?? "").trim();
-  const format = parseFormat(formData.get("format"));
+  const { format, teamCount } = parseFormatChoice(formData.get("format"));
   let totalRounds = Number(formData.get("totalRounds") ?? 3);
   const startingLife = Number(formData.get("startingLife") ?? 20);
   const setName = String(formData.get("setName") ?? "").trim();
@@ -196,11 +209,7 @@ export async function createEventAction(formData: FormData) {
   if (!leagueId) throw new Error("League required");
   if (!name) throw new Error("Event name required");
   if (playerIds.length < 2) throw new Error("Need at least 2 players");
-  if (format === "team_draft" && playerIds.length % 2 !== 0) {
-    throw new Error(
-      "Team draft needs an even number of players so the teams match up"
-    );
-  }
+  if (format === "team_draft") assertTeamsCanMatch(playerIds.length, teamCount);
   await requireOrganizer(leagueId);
 
   const leaguePlayers = await db
@@ -216,19 +225,22 @@ export async function createEventAction(formData: FormData) {
 
   const eloByPlayer = new Map(leaguePlayers.map((p) => [p.id, p.currentElo]));
 
-  // Team draft: one round per opposing player. Seats start on a balanced
-  // split so the event is playable immediately; the Teams panel on the
-  // manage page lets the organizer rearrange before round 1.
+  // Team draft: seats start on a balanced split so the event is playable
+  // immediately; the Teams panel on the manage page lets the organizer
+  // rearrange before round 1.
   const teamByPlayer =
     format === "team_draft"
       ? balancedTeamSplit(
           playerIds.map((pid) => ({
             playerId: pid,
             elo: eloByPlayer.get(pid) ?? 1200,
-          }))
+          })),
+          teamCount
         )
       : null;
-  if (format === "team_draft") totalRounds = playerIds.length / 2;
+  if (format === "team_draft") {
+    totalRounds = teamDraftRoundCount(teamCount, playerIds.length / teamCount);
+  }
 
   const [created] = await db
     .insert(events)
@@ -243,6 +255,11 @@ export async function createEventAction(formData: FormData) {
         format === "team_draft" ? parseTeamName(formData.get("teamAName")) : null,
       teamBName:
         format === "team_draft" ? parseTeamName(formData.get("teamBName")) : null,
+      teamCName:
+        format === "team_draft" && teamCount === 3
+          ? parseTeamName(formData.get("teamCName"))
+          : null,
+      teamCount,
     })
     .returning();
 
@@ -262,11 +279,12 @@ export async function createEventAction(formData: FormData) {
 
 /**
  * Pairings for the next round of `event`, dispatched on its format. Swiss
- * pairs on match points; a team draft pairs each team-A player against a
- * team-B player they haven't faced yet.
+ * pairs on match points; a two-team draft pairs each team-A player against a
+ * team-B player they haven't faced yet; a three-team draft pairs across all
+ * three teams with the bye rotating between them.
  */
 async function pairingsForNextRound(
-  event: { id: string; format: string; status: string },
+  event: { id: string; format: string; status: string; teamCount: number },
   locked: LockedPair[] = []
 ) {
   const inputs = await getPairingInputs(event.id);
@@ -275,23 +293,62 @@ async function pairingsForNextRound(
   if (locked.length > 0)
     throw new Error("Early pairings are only for Swiss events");
 
+  const sides = sidesFor(event.teamCount);
   const teams = splitTeams(inputs);
-  if (teams.unassigned.length > 0) {
-    throw new Error(
-      `Assign every player to a team first (${teams.unassigned.length} still unassigned)`
-    );
+  const unplaced = inputs.filter(
+    (p) => p.team === null || !sides.includes(p.team)
+  ).length;
+  if (unplaced > 0) {
+    throw new Error(`Assign every player to a team first (${unplaced} still unassigned)`);
   }
-  if (teams.a.length === 0 || teams.b.length === 0) {
-    throw new Error("Both teams need at least one player");
+  if (sides.some((side) => teams[side].length === 0)) {
+    throw new Error(
+      sides.length === 3
+        ? "All three teams need at least one player"
+        : "Both teams need at least one player"
+    );
   }
   // Before the first round the teams must match up exactly. Once play has
   // started, a drop can leave them lopsided — the surplus players take byes.
-  if (event.status === "draft" && teams.a.length !== teams.b.length) {
-    throw new Error(
-      `Teams must be the same size to start (${teams.a.length} vs ${teams.b.length})`
+  const sizes = sides.map((side) => teams[side].length);
+  if (event.status === "draft" && new Set(sizes).size > 1) {
+    throw new Error(`Teams must be the same size to start (${sizes.join(" vs ")})`);
+  }
+  if (sides.length === 3) {
+    return generateThreeTeamPairings(
+      sides.flatMap((side) =>
+        teams[side].map((p) => ({
+          playerId: p.playerId,
+          team: side,
+          opponentsFaced: p.opponentsFaced,
+          byes: p.byes,
+        }))
+      )
     );
   }
   return generateTeamDraftPairings(teams.a, teams.b);
+}
+
+/**
+ * Equal teams are a precondition of round 1, so the roster has to divide by
+ * the number of teams.
+ */
+function assertTeamsCanMatch(playerCount: number, teamCount: number) {
+  if (playerCount % teamCount === 0) return;
+  throw new Error(
+    teamCount === 3
+      ? "A three-team draft needs a player count divisible by three so the teams match up"
+      : "Team draft needs an even number of players so the teams match up"
+  );
+}
+
+/**
+ * Two teams play every member of the other team, so one round per member of
+ * the larger team. Three teams play a fixed number of rounds: a full round
+ * robin against two teams would run past a single evening.
+ */
+function teamDraftRoundCount(teamCount: number, largestTeam: number): number {
+  return teamCount === 3 ? THREE_TEAM_ROUNDS : largestTeam;
 }
 
 /**
@@ -302,7 +359,7 @@ async function pairingsForNextRound(
  * an empty round behind.
  */
 async function drawPendingRound(
-  event: { id: string; format: string; status: string },
+  event: { id: string; format: string; status: string; teamCount: number },
   roundId: string
 ) {
   const existing = await db
@@ -333,9 +390,9 @@ async function drawPendingRound(
 }
 
 /**
- * Keep a team draft's round count equal to the larger team — every member
- * faces the whole opposing team once. Only while the event is in draft;
- * after that `totalRounds` is organizer-owned (see addRoundAction).
+ * Keep a team draft's round count in step with its teams (see
+ * teamDraftRoundCount). Only while the event is in draft; after that
+ * `totalRounds` is organizer-owned (see addRoundAction).
  */
 async function syncTeamDraftRounds(eventId: string) {
   const [event] = await db.select().from(events).where(eq(events.id, eventId));
@@ -345,15 +402,16 @@ async function syncTeamDraftRounds(eventId: string) {
     .from(eventPlayers)
     .where(eq(eventPlayers.eventId, eventId));
   const teams = splitTeams(roster);
-  const size = Math.max(teams.a.length, teams.b.length);
-  if (size > 0 && size !== event.totalRounds) {
-    await db.update(events).set({ totalRounds: size }).where(eq(events.id, eventId));
+  const largest = Math.max(...sidesFor(event.teamCount).map((s) => teams[s].length));
+  const rounds = teamDraftRoundCount(event.teamCount, largest);
+  if (largest > 0 && rounds !== event.totalRounds) {
+    await db.update(events).set({ totalRounds: rounds }).where(eq(events.id, eventId));
   }
 }
 
 /**
  * Bulk-assign team sides for a team draft from a form with one
- * `team:<playerId>` field per seat ("a", "b" or "" for unassigned). Only
+ * `team:<playerId>` field per seat ("a", "b", "c" or "" for unassigned). Only
  * while the event is in draft — once round 1 is confirmed the sides are
  * baked into the pairings. The one exception is a late addition, whose
  * seat can be placed on a team mid-event because it has no history yet.
@@ -371,6 +429,7 @@ export async function setEventTeamsAction(formData: FormData) {
     .from(eventPlayers)
     .where(eq(eventPlayers.eventId, eventId));
   const seatByPlayer = new Map(roster.map((r) => [r.playerId, r]));
+  const sides = sidesFor(event.teamCount);
 
   for (const [key, raw] of formData.entries()) {
     if (!key.startsWith("team:")) continue;
@@ -378,7 +437,7 @@ export async function setEventTeamsAction(formData: FormData) {
     const seat = seatByPlayer.get(playerId);
     if (!seat) continue;
     const value = String(raw);
-    const team: TeamSide | null = isTeamSide(value) ? value : null;
+    const team = (sides as string[]).includes(value) ? (value as TeamSide) : null;
     if (team === seat.team) continue;
     if (event.status === "active" && seat.team !== null) {
       throw new Error(
@@ -404,7 +463,7 @@ export async function setEventTeamsAction(formData: FormData) {
 
 /**
  * Re-deal the teams: "balanced" snakes by ELO so the rating sums are close,
- * "random" is a coin flip per seat. Draft events only.
+ * "random" deals a shuffled roster round the teams. Draft events only.
  */
 export async function autoSplitTeamsAction(formData: FormData) {
   const eventId = String(formData.get("eventId") ?? "");
@@ -430,8 +489,8 @@ export async function autoSplitTeamsAction(formData: FormData) {
   const active = roster.filter((r) => !r.droppedAt);
   const split =
     mode === "balanced"
-      ? balancedTeamSplit(active)
-      : randomTeamSplit(active.map((r) => r.playerId));
+      ? balancedTeamSplit(active, event.teamCount)
+      : randomTeamSplit(active.map((r) => r.playerId), event.teamCount);
 
   for (const r of active) {
     await db
@@ -2899,8 +2958,14 @@ export async function updateEventAction(formData: FormData) {
   // pairings and standings of a started event are shaped by it. A missing
   // field (the form predates the picker) keeps the current value.
   const rawFormat = formData.get("format");
-  const format = rawFormat === null ? event.format : parseFormat(rawFormat);
-  if (format !== event.format && event.status !== "draft") {
+  const { format, teamCount } =
+    rawFormat === null
+      ? { format: event.format, teamCount: event.teamCount }
+      : parseFormatChoice(rawFormat);
+  if (
+    (format !== event.format || teamCount !== event.teamCount) &&
+    event.status !== "draft"
+  ) {
     throw new Error("The format can't change once the event has started");
   }
 
@@ -2909,6 +2974,7 @@ export async function updateEventAction(formData: FormData) {
     .set({
       name,
       format,
+      teamCount,
       setName: setName || null,
       teamAName:
         format === "team_draft"
@@ -2922,10 +2988,16 @@ export async function updateEventAction(formData: FormData) {
             ? parseTeamName(formData.get("teamBName"))
             : event.teamBName
           : null,
+      teamCName:
+        format === "team_draft" && teamCount === 3
+          ? formData.has("teamCName")
+            ? parseTeamName(formData.get("teamCName"))
+            : event.teamCName
+          : null,
     })
     .where(eq(events.id, eventId));
 
-  if (format !== event.format) {
+  if (format !== event.format || teamCount !== event.teamCount) {
     const roster = await db
       .select({
         playerId: eventPlayers.playerId,
@@ -2937,11 +3009,17 @@ export async function updateEventAction(formData: FormData) {
       .innerJoin(players, eq(players.id, eventPlayers.playerId))
       .where(eq(eventPlayers.eventId, eventId));
     if (format === "team_draft") {
-      // Seed a balanced split only when nobody has a side yet, so flipping
-      // the format back and forth doesn't scramble a hand-built roster.
+      // Seed a balanced split only when nobody has a side yet or the sides
+      // no longer fit the team count, so flipping the format back and forth
+      // doesn't scramble a hand-built roster.
+      const sides = sidesFor(teamCount);
       const active = roster.filter((r) => !r.droppedAt);
-      if (active.every((r) => r.team === null)) {
-        const split = balancedTeamSplit(active);
+      if (
+        teamCount !== event.teamCount ||
+        active.every((r) => r.team === null) ||
+        active.some((r) => r.team !== null && !sides.includes(r.team))
+      ) {
+        const split = balancedTeamSplit(active, teamCount);
         for (const r of active) {
           await db
             .update(eventPlayers)

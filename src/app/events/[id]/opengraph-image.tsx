@@ -31,8 +31,12 @@ const AMBER_500 = "#f59e0b";
 const AMBER_700 = "#b45309";
 const EMERALD_400 = "#34d399";
 const RED_400 = "#f87171";
-// Mirrors TEAM_STYLES in TeamChip.tsx (sky-300 / fuchsia-300).
-const TEAM_COLOR: Record<TeamSide, string> = { a: "#7dd3fc", b: "#f0abfc" };
+// Mirrors TEAM_STYLES in TeamChip.tsx (sky-300 / fuchsia-300 / lime-300).
+const TEAM_COLOR: Record<TeamSide, string> = {
+  a: "#7dd3fc",
+  b: "#f0abfc",
+  c: "#bef264",
+};
 
 function ordinal(n: number): string {
   const v = n % 100;
@@ -176,7 +180,7 @@ export default async function Image({
       baseUrl,
       standings,
       names: teamNamesFor(event),
-      score: computeTeamStandings(standings),
+      score: computeTeamStandings(standings, event.teamCount),
     });
   }
 
@@ -492,9 +496,10 @@ type TeamCardData = {
 };
 
 /**
- * Team draft: the event belongs to a side, so the card ranks the two teams —
- * winners across the top row, the other side below — and within a row the
- * players sit best-record first. Victory portraits up top, defeat below.
+ * Team draft: the event belongs to a side, so the card ranks the teams — one
+ * row each in finishing order — and within a row the players sit best-record
+ * first. Victory portraits for the winners, defeat for a side alone in last,
+ * the everyday portrait in between.
  */
 async function renderTeamResults({
   title,
@@ -511,11 +516,29 @@ async function renderTeamResults({
   names: Record<TeamSide, string>;
   score: ReturnType<typeof computeTeamStandings>;
 }) {
-  const order: TeamSide[] = score.leader === "b" ? ["b", "a"] : ["a", "b"];
+  const threeTeams = score.order.length === 3;
+  const lastPlace = Math.max(...score.order.map((s) => score.places[s]));
+  const sharesPlace = (side: TeamSide) =>
+    score.order.filter((s) => score.places[s] === score.places[side]).length > 1;
   const rows = await Promise.all(
-    order.map(async (side) => {
+    score.order.map(async (side) => {
       const outcome: "won" | "lost" | "tie" =
-        score.leader === null ? "tie" : score.leader === side ? "won" : "lost";
+        score.leader === side
+          ? "won"
+          : score.leader !== null &&
+              score.places[side] === lastPlace &&
+              !sharesPlace(side)
+            ? "lost"
+            : "tie";
+      const place = score.places[side];
+      const pill =
+        outcome === "won"
+          ? "Winners"
+          : threeTeams
+            ? `${sharesPlace(side) ? "Tied " : ""}${ordinal(place)}`
+            : outcome === "lost"
+              ? "Runners-up"
+              : "Tied";
       const members = standings.filter((s) => s.team === side);
       const cards: TeamCardData[] = await Promise.all(
         members.map(async (s) => ({
@@ -547,6 +570,7 @@ async function renderTeamResults({
       return {
         side,
         outcome,
+        pill,
         name: names[side],
         record: `${rec.wins}–${rec.losses}${rec.draws > 0 ? `–${rec.draws}` : ""}`,
         cards,
@@ -608,7 +632,7 @@ async function renderTeamResults({
                 letterSpacing: "0.04em",
               }}
             >
-              {`${subtitle} · Team draft`}
+              {`${subtitle} · ${threeTeams ? "Three-team draft" : "Team draft"}`}
             </div>
           </div>
           <div
@@ -649,19 +673,19 @@ async function renderTeamResults({
 function TeamResultRow({
   side,
   outcome,
+  pill,
   name,
   record,
   cards,
 }: {
   side: TeamSide;
   outcome: "won" | "lost" | "tie";
+  pill: string;
   name: string;
   record: string;
   cards: TeamCardData[];
 }) {
   const won = outcome === "won";
-  const pill =
-    outcome === "won" ? "Winners" : outcome === "lost" ? "Runners-up" : "Tied";
   return (
     <div style={{ display: "flex", flex: 1, gap: 12, minHeight: 0 }}>
       <div

@@ -54,9 +54,14 @@ import { lockablePlayers } from "@/lib/pairings/early";
 import {
   computeTeamStandings,
   formatLabel,
+  sidesFor,
   splitTeams,
-  teamDraftSeatOrder,
+  TEAM_SIDES,
+  teamDraftSeating,
+  teamGameWinsLine,
   teamNamesFor,
+  teamWinsLine,
+  THREE_TEAM_ROUNDS,
   type TeamSide,
 } from "@/lib/team-draft";
 import { TeamChip, TEAM_STYLES } from "../TeamChip";
@@ -153,20 +158,28 @@ export default async function ManagePage({
   );
   const isTeamDraft = event.format === "team_draft";
   const teams = splitTeams(roster);
+  const teamSides = sidesFor(event.teamCount);
+  const threeTeams = isTeamDraft && event.teamCount === 3;
   const teamNames = teamNamesFor(event);
-  const teamsReady =
-    teams.unassigned.length === 0 && teams.a.length > 0 && teams.b.length > 0;
-  const teamsEven = teams.a.length === teams.b.length;
-  const teamScore = isTeamDraft ? computeTeamStandings(standings) : null;
+  const teamSeating = teamDraftSeating(roster, event.teamCount);
+  const teamsReady = teamSeating !== null;
+  const teamSizes = teamSides.map((side) => teams[side].length);
+  const teamsEven = new Set(teamSizes).size === 1;
+  // Seats on a side the event no longer uses (it was switched down from
+  // three teams) count as unplaced.
+  const unplacedSeats = [
+    ...teams.unassigned,
+    ...TEAM_SIDES.filter((side) => !teamSides.includes(side)).flatMap((side) => teams[side]),
+  ];
+  const teamScore = isTeamDraft
+    ? computeTeamStandings(standings, event.teamCount)
+    : null;
   // Round-1 pairings previewed before the event starts define the draft pod's
   // seating (the broadcast shows the same chart). A team draft seats by side
-  // instead — A, B, A, B — and needs no pairings at all.
+  // instead — A, B, (C,) A, B, (C,) … — and needs no pairings at all.
   const draftSeats =
-    isTeamDraft && event.status === "draft" && teamsReady
-      ? teamDraftSeatOrder(
-          teams.a.map((p) => p.playerId),
-          teams.b.map((p) => p.playerId)
-        ).map((pid) => {
+    isTeamDraft && event.status === "draft" && teamSeating
+      ? teamSeating.map((pid) => {
           const p = roster.find((r) => r.playerId === pid)!;
           return {
             playerId: p.playerId,
@@ -334,7 +347,7 @@ export default async function ManagePage({
                 title: isTeamDraft ? "Pick the teams" : "Get everyone seated",
                 detail: isTeamDraft
                   ? teamsReady && teamsEven
-                    ? "Teams are set — seat everyone A-B-A-B, draft, then preview round 1."
+                    ? `Teams are set — seat everyone ${threeTeams ? "A-B-C-A-B-C" : "A-B-A-B"}, draft, then preview round 1.`
                     : "Put every player on a team (equal sizes), then preview round 1."
                   : "Share join links or the claim QR, then preview round 1.",
               }
@@ -402,7 +415,7 @@ export default async function ManagePage({
               <StatusBadge status={event.status} />
             </div>
             <p className="mt-1 text-sm text-ink-dim">
-              {formatLabel(event.format)} · {event.totalRounds} rounds · life {event.startingLife}
+              {formatLabel(event.format, event.teamCount)} · {event.totalRounds} rounds · life {event.startingLife}
               {event.setName && <> · {event.setName}</>}
               {event.scheduledAt && <> · {formatPollDate(event.scheduledAt)}</>}
             </p>
@@ -465,15 +478,15 @@ export default async function ManagePage({
                     {champion ? (
                       <>
                         <strong className="text-amber-200">{champion}</strong> win{" "}
-                        {teamScore.a.wins}–{teamScore.b.wins}
+                        {teamWinsLine(teamScore)}
                         {teamScore.decidedBy === "game_wins" && (
-                          <> on game wins ({teamScore.a.gameWins}–{teamScore.b.gameWins})</>
+                          <> on game wins ({teamGameWinsLine(teamScore)})</>
                         )}
                       </>
                     ) : (
                       <>
-                        A tie — {teamScore.a.wins}–{teamScore.b.wins} on matches and{" "}
-                        {teamScore.a.gameWins}–{teamScore.b.gameWins} on games
+                        A tie — {teamWinsLine(teamScore)} on matches and{" "}
+                        {teamGameWinsLine(teamScore)} on games
                       </>
                     )}{" "}
                     · locked in after {completedRoundsCount} round
@@ -672,12 +685,22 @@ export default async function ManagePage({
             )}
           </div>
           {event.status === "draft" ? (
-            <p className="mb-3 text-xs text-zinc-500">
-              Every {teamNames.a} player faces every {teamNames.b} player once,
-              best of three — {Math.max(teams.a.length, teams.b.length)} round
-              {Math.max(teams.a.length, teams.b.length) === 1 ? "" : "s"}. Rename
-              the teams under Event details. Sides lock when round 1 starts.
-            </p>
+            threeTeams ? (
+              <p className="mb-3 text-xs text-zinc-500">
+                Every match is against another team, best of three —{" "}
+                {event.totalRounds} round{event.totalRounds === 1 ? "" : "s"}, with
+                any bye rotating so each team sits out equally. Byes don&apos;t
+                count toward a team&apos;s total. Rename the teams under Event
+                details. Sides lock when round 1 starts.
+              </p>
+            ) : (
+              <p className="mb-3 text-xs text-zinc-500">
+                Every {teamNames.a} player faces every {teamNames.b} player once,
+                best of three — {Math.max(teams.a.length, teams.b.length)} round
+                {Math.max(teams.a.length, teams.b.length) === 1 ? "" : "s"}. Rename
+                the teams under Event details. Sides lock when round 1 starts.
+              </p>
+            )
           ) : (
             <p className="mb-3 text-xs text-zinc-500">
               Sides are locked for the rest of the event. A player added late
@@ -686,15 +709,17 @@ export default async function ManagePage({
           )}
           {(!teamsReady || !teamsEven) && event.status === "draft" && (
             <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-200">
-              {teams.unassigned.length > 0
-                ? `${teams.unassigned.length} player${teams.unassigned.length === 1 ? " isn't" : "s aren't"} on a team yet.`
-                : `Teams are ${teams.a.length} vs ${teams.b.length} — they need to match before round 1.`}
+              {unplacedSeats.length > 0
+                ? `${unplacedSeats.length} player${unplacedSeats.length === 1 ? " isn't" : "s aren't"} on a team yet.`
+                : teamSides.some((side) => teams[side].length === 0)
+                  ? "Every team needs at least one player."
+                  : `Teams are ${teamSizes.join(" vs ")} — they need to match before round 1.`}
             </p>
           )}
           <form action={setEventTeamsAction}>
             <input type="hidden" name="eventId" value={id} />
-            <div className="grid gap-3 sm:grid-cols-2">
-              {(["a", "b"] as const).map((side) => (
+            <div className={`grid gap-3 ${threeTeams ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+              {teamSides.map((side) => (
                 <div
                   key={side}
                   className="rounded-lg border border-zinc-800 bg-zinc-950 p-3"
@@ -713,6 +738,7 @@ export default async function ManagePage({
                         seat={p}
                         locked={event.status !== "draft"}
                         teamNames={teamNames}
+                        sides={teamSides}
                       />
                     ))}
                     {teams[side].length === 0 && (
@@ -722,24 +748,25 @@ export default async function ManagePage({
                 </div>
               ))}
             </div>
-            {teams.unassigned.length > 0 && (
+            {unplacedSeats.length > 0 && (
               <div className="mt-3 rounded-lg border border-amber-500/30 bg-zinc-950 p-3">
                 <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-amber-300">
-                  Unassigned · {teams.unassigned.length}
+                  Unassigned · {unplacedSeats.length}
                 </div>
                 <ul className="space-y-1.5">
-                  {teams.unassigned.map((p) => (
+                  {unplacedSeats.map((p) => (
                     <TeamSeatRow
                       key={p.playerId}
                       seat={p}
                       locked={false}
                       teamNames={teamNames}
+                      sides={teamSides}
                     />
                   ))}
                 </ul>
               </div>
             )}
-            {(event.status === "draft" || teams.unassigned.length > 0) && (
+            {(event.status === "draft" || unplacedSeats.length > 0) && (
               <button
                 type="submit"
                 className="mt-3 rounded-[8px] px-4 py-2.5 text-sm btn-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
@@ -1304,7 +1331,48 @@ export default async function ManagePage({
         <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-zinc-400">
           Standings
         </h2>
-        {teamScore && (
+        {teamScore && threeTeams && (
+          <div className="mb-4 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3">
+            <div className="grid grid-cols-3 gap-3">
+              {teamSides.map((side) => {
+                const rec = teamScore[side];
+                const leading = teamScore.leader === side;
+                return (
+                  <div key={side} className="text-center">
+                    <div
+                      className={`flex items-center justify-center gap-2 text-xs font-semibold uppercase tracking-wide ${TEAM_STYLES[side].text}`}
+                    >
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${TEAM_STYLES[side].dot}`} />
+                      <span className="truncate">{teamNames[side]}</span>
+                    </div>
+                    <div className={`text-3xl font-bold tabular-nums ${leading ? "text-white" : "text-zinc-400"}`}>
+                      {rec.wins}
+                    </div>
+                    <div className="font-mono text-xs text-zinc-500">
+                      games {rec.gameWins}-{rec.gameLosses}
+                      {rec.draws > 0 && <> · {rec.draws} draw{rec.draws === 1 ? "" : "s"}</>}
+                    </div>
+                    {teamScore.decidedBy !== "none" && (
+                      <div className="mt-0.5 text-[0.65rem] uppercase tracking-[0.2em] text-zinc-500">
+                        {placeLabel(teamScore.places[side])}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="mt-2 text-center text-xs uppercase tracking-[0.2em] text-zinc-500">
+              {teamScore.decidedBy === "none"
+                ? "match wins · byes don't count"
+                : teamScore.decidedBy === "tie"
+                  ? "tied for first"
+                  : teamScore.decidedBy === "game_wins"
+                    ? `${teamNames[teamScore.leader!]} on games`
+                    : `${teamNames[teamScore.leader!]} ${isComplete ? "win" : "lead"}`}
+            </div>
+          </div>
+        )}
+        {teamScore && !threeTeams && (
           <div className="mb-4 grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3">
             {(["a", "b"] as const).map((side, i) => {
               const rec = teamScore[side];
@@ -1603,8 +1671,10 @@ export default async function ManagePage({
               event.name,
               event.setName,
               event.format,
+              event.teamCount,
               event.teamAName,
               event.teamBName,
+              event.teamCName,
             ].join("|")}
             action={updateEventAction}
             className="grid gap-4 p-4 pt-1"
@@ -1650,13 +1720,18 @@ export default async function ManagePage({
               <select
                 id="edit-event-format"
                 name="format"
-                defaultValue={isTeamDraft ? "team_draft" : "swiss"}
+                defaultValue={
+                  threeTeams ? "three_team_draft" : isTeamDraft ? "team_draft" : "swiss"
+                }
                 disabled={event.status !== "draft"}
                 className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none disabled:opacity-60"
               >
                 <option value="swiss">Swiss — everyone for themselves</option>
                 <option value="team_draft">
                   Team draft — two teams, every cross-team matchup once
+                </option>
+                <option value="three_team_draft">
+                  Three-team draft — three teams, {THREE_TEAM_ROUNDS} rounds
                 </option>
               </select>
               <p className="mt-1 text-xs text-zinc-500">
@@ -1666,7 +1741,7 @@ export default async function ManagePage({
               </p>
             </div>
             {isTeamDraft && (
-              <div className="grid grid-cols-2 gap-3">
+              <div className={`grid gap-3 ${threeTeams ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2"}`}>
                 <div>
                   <label
                     htmlFor="edit-team-a"
@@ -1699,6 +1774,24 @@ export default async function ManagePage({
                     className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
                   />
                 </div>
+                {threeTeams && (
+                  <div>
+                    <label
+                      htmlFor="edit-team-c"
+                      className="mb-1 block text-xs font-medium uppercase tracking-wide text-lime-300"
+                    >
+                      Team C name
+                    </label>
+                    <input
+                      id="edit-team-c"
+                      name="teamCName"
+                      defaultValue={event.teamCName ?? ""}
+                      placeholder="Team C"
+                      maxLength={40}
+                      className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
+                    />
+                  </div>
+                )}
               </div>
             )}
             <div>
@@ -1714,6 +1807,10 @@ export default async function ManagePage({
       </main>
     </AppChrome>
   );
+}
+
+function placeLabel(place: number): string {
+  return place === 1 ? "1st" : place === 2 ? "2nd" : place === 3 ? "3rd" : `${place}th`;
 }
 
 function TeamSeatDot({ team }: { team: TeamSide | null | undefined }) {
@@ -1735,10 +1832,12 @@ function TeamSeatRow({
   seat,
   locked,
   teamNames,
+  sides,
 }: {
   seat: { playerId: string; displayName: string; team: TeamSide | null; avatarUrl: string | null };
   locked: boolean;
   teamNames: Record<TeamSide, string>;
+  sides: TeamSide[];
 }) {
   return (
     <li className="flex items-center gap-2">
@@ -1758,12 +1857,15 @@ function TeamSeatRow({
       ) : (
         <select
           name={`team:${seat.playerId}`}
-          defaultValue={seat.team ?? ""}
+          defaultValue={seat.team && sides.includes(seat.team) ? seat.team : ""}
           aria-label={`Team for ${seat.displayName}`}
           className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs"
         >
-          <option value="a">{teamNames.a}</option>
-          <option value="b">{teamNames.b}</option>
+          {sides.map((side) => (
+            <option key={side} value={side}>
+              {teamNames[side]}
+            </option>
+          ))}
           <option value="">Not playing a side</option>
         </select>
       )}

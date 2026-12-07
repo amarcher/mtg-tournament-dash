@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { generateTeamDraftPairings, type TeamPlayer } from "./team-draft";
+import {
+  generateTeamDraftPairings,
+  generateThreeTeamPairings,
+  type TeamPlayer,
+  type ThreeTeamPlayer,
+} from "./team-draft";
 
 function seededRng(seed: number): () => number {
   let s = seed;
@@ -116,5 +121,140 @@ describe("generateTeamDraftPairings", () => {
 
   it("empty input → no pairings", () => {
     expect(generateTeamDraftPairings([], [])).toEqual([]);
+  });
+});
+
+describe("generateThreeTeamPairings", () => {
+  type P = ThreeTeamPlayer;
+  const roster = (sizes: Record<"a" | "b" | "c", number>): P[] =>
+    (["a", "b", "c"] as const).flatMap((t) =>
+      Array.from({ length: sizes[t] }, (_, i) => ({
+        playerId: `${t}${i + 1}`,
+        team: t,
+        opponentsFaced: [] as string[],
+        byes: 0,
+      }))
+    );
+
+  function play(players: P[], rounds: number, seed: number) {
+    const rng = seededRng(seed);
+    const byId = new Map(players.map((p) => [p.playerId, p]));
+    const history: ReturnType<typeof generateThreeTeamPairings>[] = [];
+    for (let r = 0; r < rounds; r++) {
+      const pairings = generateThreeTeamPairings(players, { rng });
+      history.push(pairings);
+      for (const m of pairings) {
+        if (m.playerBId === null) {
+          byId.get(m.playerAId)!.byes += 1;
+          continue;
+        }
+        byId.get(m.playerAId)!.opponentsFaced.push(m.playerBId);
+        byId.get(m.playerBId)!.opponentsFaced.push(m.playerAId);
+      }
+    }
+    return history;
+  }
+
+  const teamOf = (id: string) => id[0];
+
+  it("3×3 over three rounds: four cross-team tables and one bye each round", () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const players = roster({ a: 3, b: 3, c: 3 });
+      const history = play(players, 3, seed);
+      const byeTeams: string[] = [];
+      const pairCounts = new Map<string, number>();
+      for (const round of history) {
+        const real = round.filter((m) => m.playerBId !== null);
+        const byes = round.filter((m) => m.playerBId === null);
+        expect(real).toHaveLength(4);
+        expect(byes).toHaveLength(1);
+        expect(round.map((m) => m.tableNumber)).toEqual([1, 2, 3, 4, 5]);
+        byeTeams.push(teamOf(byes[0].playerAId));
+        for (const m of real) {
+          const [x, y] = [teamOf(m.playerAId), teamOf(m.playerBId!)];
+          expect(x).not.toBe(y);
+          expect(x < y).toBe(true);
+          const key = `${x}${y}`;
+          pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1);
+        }
+      }
+      expect(byeTeams.slice().sort()).toEqual(["a", "b", "c"]);
+      expect(players.every((p) => p.byes <= 1)).toBe(true);
+      expect([...pairCounts.values()]).toEqual([4, 4, 4]);
+      for (const p of players) {
+        expect(new Set(p.opponentsFaced).size).toBe(p.opponentsFaced.length);
+      }
+    }
+  });
+
+  it("4×3 (twelve players): no byes, six tables, balanced team pairs", () => {
+    const players = roster({ a: 4, b: 4, c: 4 });
+    const history = play(players, 3, 5);
+    const pairCounts = new Map<string, number>();
+    for (const round of history) {
+      expect(round).toHaveLength(6);
+      for (const m of round) {
+        expect(m.playerBId).not.toBeNull();
+        const key = `${teamOf(m.playerAId)}${teamOf(m.playerBId!)}`;
+        pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1);
+      }
+    }
+    expect([...pairCounts.values()].sort()).toEqual([6, 6, 6]);
+    for (const p of players) {
+      expect(new Set(p.opponentsFaced).size).toBe(p.opponentsFaced.length);
+    }
+  });
+
+  it("a lopsided roster after drops gives the surplus byes, never a teammate", () => {
+    const players = roster({ a: 4, b: 1, c: 1 });
+    const pairings = generateThreeTeamPairings(players, { rng: seededRng(9) });
+    const byes = pairings.filter((m) => m.playerBId === null);
+    expect(byes).toHaveLength(2);
+    expect(byes.every((m) => teamOf(m.playerAId) === "a")).toBe(true);
+    for (const m of pairings.filter((m) => m.playerBId !== null)) {
+      expect(teamOf(m.playerAId)).not.toBe(teamOf(m.playerBId!));
+    }
+  });
+
+  it("big rosters keep the bye rules: 7/6/6 with a bye already on each team", () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const players = roster({ a: 7, b: 6, c: 6 });
+      for (const id of ["a1", "b1", "c1"]) players.find((p) => p.playerId === id)!.byes = 1;
+      const started = Date.now();
+      const pairings = generateThreeTeamPairings(players, { rng: seededRng(seed) });
+      expect(Date.now() - started).toBeLessThan(1500);
+      const bye = pairings.filter((m) => m.playerBId === null);
+      expect(bye).toHaveLength(1);
+      expect(["a1", "b1", "c1"]).not.toContain(bye[0].playerAId);
+      expect(pairings.filter((m) => m.playerBId !== null)).toHaveLength(9);
+    }
+  });
+
+  it("big rosters rotate the bye to the team that hasn't sat out", () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const players = roster({ a: 6, b: 6, c: 7 });
+      players.find((p) => p.playerId === "a1")!.byes = 1;
+      players.find((p) => p.playerId === "b1")!.byes = 1;
+      const pairings = generateThreeTeamPairings(players, { rng: seededRng(seed) });
+      const bye = pairings.find((m) => m.playerBId === null)!;
+      expect(teamOf(bye.playerAId)).toBe("c");
+    }
+  });
+
+  it("7×3 over three rounds: one bye per team, nobody twice", () => {
+    for (let seed = 1; seed <= 5; seed++) {
+      const players = roster({ a: 7, b: 7, c: 7 });
+      const history = play(players, 3, seed);
+      const byeTeams = history.map((round) => teamOf(round.find((m) => m.playerBId === null)!.playerAId));
+      expect(byeTeams.slice().sort()).toEqual(["a", "b", "c"]);
+      expect(players.every((p) => p.byes <= 1)).toBe(true);
+    }
+  });
+
+  it("the bye skips a player who already had one", () => {
+    const players = roster({ a: 3, b: 3, c: 3 });
+    for (const p of players) if (p.playerId !== "b2") p.byes = 1;
+    const pairings = generateThreeTeamPairings(players, { rng: seededRng(2) });
+    expect(pairings.find((m) => m.playerBId === null)!.playerAId).toBe("b2");
   });
 });

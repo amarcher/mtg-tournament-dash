@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getEvent, getEventStandings, getLeague } from "@/db/queries";
-import { computeTeamStandings, teamNamesFor } from "@/lib/team-draft";
+import { computeTeamStandings, teamNamesFor, teamWinsLine } from "@/lib/team-draft";
 
 /**
  * Per-event `<title>` / `<meta description>` / per-share OG copy. Lives at
@@ -28,12 +28,13 @@ export async function generateMetadata({
   if (event.status === "complete") {
     const standings = await getEventStandings(id);
     if (event.format === "team_draft") {
-      const score = computeTeamStandings(standings);
+      const score = computeTeamStandings(standings, event.teamCount);
       const names = teamNamesFor(event);
+      const sharedFirst = score.order.filter((side) => score.places[side] === 1);
       description =
         score.leader === null
-          ? `${names.a} and ${names.b} tied ${event.name} in ${leagueLabel}, ${score.a.wins}–${score.b.wins} on matches.`
-          : `${names[score.leader]} took ${event.name} in ${leagueLabel}, ${score[score.leader].wins}–${score[score.leader === "a" ? "b" : "a"].wins} on matches. See every player's record and ELO changes.`;
+          ? `${sharedFirst.map((side) => names[side]).join(" and ")} tied ${event.name} in ${leagueLabel}, ${teamWinsLine(score)} on matches.`
+          : `${names[score.leader]} took ${event.name} in ${leagueLabel}, ${teamWinsLine(score)} on matches. See every player's record and ELO changes.`;
     } else {
       const winner = standings[0]?.displayName;
       description = winner

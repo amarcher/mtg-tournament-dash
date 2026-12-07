@@ -341,7 +341,7 @@ export async function getPairingInputs(eventId: string) {
   const records = new Map(
     roster.map((p) => [
       p.playerId,
-      { matchPoints: 0, opponentsFaced: [] as string[], hasHadBye: false },
+      { matchPoints: 0, opponentsFaced: [] as string[], hasHadBye: false, byes: 0 },
     ])
   );
   for (const { match: m } of completedMatches) {
@@ -350,6 +350,7 @@ export async function getPairingInputs(eventId: string) {
     if (m.playerBId === null) {
       a.matchPoints += 3;
       a.hasHadBye = true;
+      a.byes += 1;
       continue;
     }
     const b = records.get(m.playerBId);
@@ -386,9 +387,9 @@ export async function getPairingInputs(eventId: string) {
  * table; matches resolved via organizer override have their game rows
  * synthesized (see setMatchResultAction) so GW% stays meaningful.
  *
- * Team draft: the leading team's players rank above the other team's (the
- * event is decided by team, so finalStanding 1..k is the winning team), and
- * the individual tiebreakers only order players within a team.
+ * Team draft: players rank by their team's place (the event is decided by
+ * team, so finalStanding 1..k is the winning team), and the individual
+ * tiebreakers only order players within a team or across tied teams.
  */
 export async function getEventStandings(eventId: string) {
   const [event, roster, allRounds] = await Promise.all([
@@ -421,6 +422,7 @@ export async function getEventStandings(eventId: string) {
       avatarDefeatUrl: p.avatarDefeatUrl,
       opponentsFaced: [] as string[],
       hasHadBye: false,
+      byes: 0,
       opponentMatchWinPct: 0,
       gameWinPct: 0,
       opponentGameWinPct: 0,
@@ -525,17 +527,20 @@ export async function getEventStandings(eventId: string) {
         avatarDefeatUrl: p.avatarDefeatUrl,
         opponentsFaced: r.opponents,
         hasHadBye: r.byes > 0,
+        byes: r.byes,
         opponentMatchWinPct: t.opponentMatchWinPct,
         gameWinPct: t.gameWinPct,
         opponentGameWinPct: t.opponentGameWinPct,
       };
     });
 
-  const teamLeader =
-    event?.format === "team_draft" ? computeTeamStandings(rows).leader : null;
+  const teamPlaces =
+    event?.format === "team_draft"
+      ? computeTeamStandings(rows, event.teamCount).places
+      : null;
 
   return rows.sort((a, b) => {
-      const byTeam = compareByTeamResult(a, b, teamLeader);
+      const byTeam = compareByTeamResult(a, b, teamPlaces);
       if (byTeam !== 0) return byTeam;
       const cmp = compareByMtgTiebreakers(
         {

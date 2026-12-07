@@ -42,7 +42,7 @@ export const tournamentFormat = pgEnum("tournament_format", [
 ]);
 
 // Which side of a team draft a seat is on. Null on every other format.
-export const teamSide = pgEnum("team_side", ["a", "b"]);
+export const teamSide = pgEnum("team_side", ["a", "b", "c"]);
 
 export const pollStatus = pgEnum("poll_status", [
   "open",
@@ -189,9 +189,12 @@ export const events = pgTable(
     // opt into it swap the archetype costume clause for this description —
     // e.g. LOTR characters instead of generic wizards.
     portraitTheme: text("portrait_theme"),
-    // Team-draft only. Null falls back to "Team A" / "Team B".
+    // Team-draft only. Null falls back to "Team A" / "Team B" / "Team C".
     teamAName: text("team_a_name"),
     teamBName: text("team_b_name"),
+    teamCName: text("team_c_name"),
+    // Team-draft only: 2 or 3 sides. Swiss events keep the default.
+    teamCount: integer("team_count").notNull().default(2),
     sourcePollId: uuid("source_poll_id").references(() => datePolls.id, {
       onDelete: "set null",
     }),

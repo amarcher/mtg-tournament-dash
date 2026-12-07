@@ -5,7 +5,7 @@ import {
   type AvatarTiers,
 } from "@/lib/avatar-tier";
 import type { MatchHistoryRow } from "@/db/queries";
-import type { TeamNames, TeamSide } from "@/lib/team-draft";
+import type { TeamNames, TeamSide, TeamStandings } from "@/lib/team-draft";
 import { TeamChip, TEAM_STYLES } from "./TeamChip";
 
 export type FinalRankingPlayer = {
@@ -24,11 +24,26 @@ export type FinalRankingPlayer = {
   team?: TeamSide | null;
 };
 
-/** Team-draft context for the ranking: which side won, and what to call them. */
+/** Team-draft context for the ranking: how the sides placed, and what to call them. */
 export type FinalRankingTeams = {
   names: TeamNames;
-  winner: TeamSide | null;
+  score: TeamStandings;
 };
+
+type TeamOutcome = "won" | "lost" | "neutral";
+
+/**
+ * Which portrait a side's players get: victory for the outright winners,
+ * defeat for the side alone in last place, the everyday portrait for
+ * anyone in between (second of three, or every side in a tie for first).
+ */
+function teamOutcomeFor(side: TeamSide, score: TeamStandings): TeamOutcome {
+  if (score.leader === side) return "won";
+  if (score.leader === null) return "neutral";
+  const last = Math.max(...score.order.map((s) => score.places[s]));
+  const sharedLast = score.order.filter((s) => score.places[s] === last).length > 1;
+  return score.places[side] === last && !sharedLast ? "lost" : "neutral";
+}
 
 function ordinal(n: number): string {
   const v = n % 100;
@@ -61,9 +76,12 @@ function avatarForRank(
   rank: number,
   total: number,
   avatars: AvatarTiers,
-  teamOutcome: "won" | "lost" | null
+  teamOutcome: TeamOutcome | null
 ): string | null {
-  if (teamOutcome) return pickMatchOutcomeAvatar(teamOutcome, avatars);
+  if (teamOutcome === "won" || teamOutcome === "lost")
+    return pickMatchOutcomeAvatar(teamOutcome, avatars);
+  if (teamOutcome === "neutral")
+    return avatars.fresh ?? avatars.wounded ?? avatars.critical ?? avatars.victory ?? null;
   if (rank === 1) return pickMatchOutcomeAvatar("won", avatars);
   if (rank === total) return pickMatchOutcomeAvatar("lost", avatars);
   return (
@@ -141,14 +159,14 @@ export function FinalRanking({
 }
 
 /**
- * Team draft: one row per team, winners on top, each row ordered by the
+ * Team draft: one row per team in finishing order, each row ordered by the
  * player's own record (best on the left). `players` arrives already sorted
  * that way by getEventStandings, so grouping preserves the order.
  *
  * Same container-driven layout as the Swiss grid, but the breakpoints are
  * read off a *named* container (`ranking`) so the cards — themselves
  * inline-size containers for their text — can still respond to the whole
- * ranking's width. On a TV the two rows split the height and the portraits
+ * ranking's width. On a TV the rows split the height and the portraits
  * fill their cells; on a phone the rows stack and keep their 3:4 portraits.
  */
 function TeamRanking({
@@ -160,15 +178,21 @@ function TeamRanking({
   highlightPlayerId?: string;
   teams: FinalRankingTeams;
 }) {
-  const order: TeamSide[] =
-    teams.winner === "b" ? ["b", "a"] : ["a", "b"];
-  const groups = order
+  const { score } = teams;
+  const groups = score.order
     .map((side) => ({
       side,
       members: players.filter((p) => p.team === side),
     }))
     .filter((g) => g.members.length > 0);
-  const unplaced = players.filter((p) => p.team !== "a" && p.team !== "b");
+  const unplaced = players.filter((p) => !p.team || !score.order.includes(p.team));
+  const placeLabel = (side: TeamSide): string | null => {
+    if (score.leader === side) return null;
+    const place = score.places[side];
+    const shared = score.order.filter((s) => score.places[s] === place).length > 1;
+    if (score.order.length === 2) return shared ? "Tied" : null;
+    return shared ? `Tied ${ordinal(place)}` : ordinal(place);
+  };
 
   return (
     // The wrapper is the `ranking` container, so its own sizing can't query
@@ -180,9 +204,9 @@ function TeamRanking({
           key={side}
           side={side}
           name={teams.names[side]}
-          outcome={
-            teams.winner === null ? "tie" : teams.winner === side ? "won" : "lost"
-          }
+          record={score[side]}
+          winners={score.leader === side}
+          placeLabel={placeLabel(side)}
           members={members}
           highlightPlayerId={highlightPlayerId}
           teams={teams}
@@ -192,7 +216,9 @@ function TeamRanking({
         <TeamRow
           side={null}
           name="Unplaced"
-          outcome="tie"
+          record={null}
+          winners={false}
+          placeLabel={null}
           members={unplaced}
           highlightPlayerId={highlightPlayerId}
           teams={teams}
@@ -205,21 +231,26 @@ function TeamRanking({
 function TeamRow({
   side,
   name,
-  outcome,
+  record,
+  winners,
+  placeLabel,
   members,
   highlightPlayerId,
   teams,
 }: {
   side: TeamSide | null;
   name: string;
-  outcome: "won" | "lost" | "tie";
+  /** The team's own record, byes left out; null for the unplaced row. */
+  record: { wins: number; losses: number; draws: number } | null;
+  winners: boolean;
+  placeLabel: string | null;
   members: FinalRankingPlayer[];
   highlightPlayerId?: string;
   teams: FinalRankingTeams;
 }) {
-  const wins = members.reduce((n, p) => n + p.wins, 0);
-  const losses = members.reduce((n, p) => n + p.losses, 0);
-  const draws = members.reduce((n, p) => n + p.draws, 0);
+  const wins = record?.wins ?? members.reduce((n, p) => n + p.wins, 0);
+  const losses = record?.losses ?? members.reduce((n, p) => n + p.losses, 0);
+  const draws = record?.draws ?? members.reduce((n, p) => n + p.draws, 0);
   const cols = Math.max(members.length, 1);
 
   return (
@@ -243,14 +274,14 @@ function TeamRow({
           {wins}–{losses}
           {draws > 0 && `–${draws}`}
         </span>
-        {outcome === "won" && (
+        {winners && (
           <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[0.6rem] font-bold uppercase tracking-[0.2em] text-zinc-950">
             Winners
           </span>
         )}
-        {outcome === "tie" && side && (
+        {placeLabel && side && (
           <span className="rounded-full border border-zinc-700 px-2 py-0.5 text-[0.6rem] font-bold uppercase tracking-[0.2em] text-zinc-400">
-            Tied
+            {placeLabel}
           </span>
         )}
       </header>
@@ -292,13 +323,11 @@ function RankedCard({
   // "champion" treatment and the victory portrait go to every member of the
   // winning side, the defeat portrait to the other side.
   const isWinner = teams
-    ? teams.winner !== null && player.team === teams.winner
+    ? teams.score.leader !== null && player.team === teams.score.leader
     : rank === 1;
   const teamOutcome =
-    teams && teams.winner && player.team
-      ? player.team === teams.winner
-        ? "won"
-        : "lost"
+    teams && player.team && teams.score.order.includes(player.team)
+      ? teamOutcomeFor(player.team, teams.score)
       : null;
   const avatarUrl = avatarForRank(rank, total, player.avatars, teamOutcome);
   const rankColor =

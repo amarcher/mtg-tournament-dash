@@ -25,7 +25,12 @@ import { BonusGameForm } from "@/app/components/BonusGameForm";
 import { PlayClient } from "./PlayClient";
 import { WaitForRound } from "./WaitForRound";
 import { FinalRanking, type FinalRankingPlayer } from "../FinalRanking";
-import { computeTeamStandings, teamNamesFor } from "@/lib/team-draft";
+import {
+  computeTeamStandings,
+  teamGameWinsLine,
+  teamNamesFor,
+  teamWinsLine,
+} from "@/lib/team-draft";
 import { TEAM_STYLES } from "../TeamChip";
 
 import { toTablePlayer } from "@/lib/table-player";
@@ -216,16 +221,26 @@ export default async function PlayPage({
       : 0;
     const teamNames = teamNamesFor(event);
     const teamScore =
-      event.format === "team_draft" ? computeTeamStandings(standings) : null;
+      event.format === "team_draft"
+        ? computeTeamStandings(standings, event.teamCount)
+        : null;
     const myTeam = me
       ? (standings.find((s) => s.playerId === me.playerId)?.team ?? null)
       : null;
+    const myPlace =
+      teamScore && myTeam && teamScore.order.includes(myTeam)
+        ? teamScore.places[myTeam]
+        : null;
     const teamLine = teamScore
       ? teamScore.leader === null
         ? teamScore.decidedBy === "tie"
-          ? `A tie — ${teamScore.a.wins}–${teamScore.b.wins} on matches, ${teamScore.a.gameWins}–${teamScore.b.gameWins} on games`
+          ? `A tie — ${teamWinsLine(teamScore)} on matches, ${teamGameWinsLine(teamScore)} on games`
           : "No results recorded"
-        : `${teamNames[teamScore.leader]} ${myTeam === teamScore.leader ? "win — that's you!" : "win"} ${teamScore[teamScore.leader].wins}–${teamScore[teamScore.leader === "a" ? "b" : "a"].wins}${teamScore.decidedBy === "game_wins" ? " on game wins" : ""}`
+        : `${teamNames[teamScore.leader]} ${myTeam === teamScore.leader ? "win — that's you!" : "win"} ${teamWinsLine(teamScore)}${teamScore.decidedBy === "game_wins" ? " on game wins" : ""}${
+            teamScore.order.length === 3 && myTeam && myPlace && myTeam !== teamScore.leader
+              ? ` · ${teamNames[myTeam]} ${myPlace === 2 ? "2nd" : "3rd"}`
+              : ""
+          }`
       : null;
     const bonus = me ? await loadBonusData(league?.id, id, me.playerId) : null;
     return chrome(
@@ -255,7 +270,7 @@ export default async function PlayPage({
         <FinalRanking
           players={ranking}
           highlightPlayerId={me?.playerId}
-          teams={teamScore ? { names: teamNames, winner: teamScore.leader } : null}
+          teams={teamScore ? { names: teamNames, score: teamScore } : null}
         />
         {league && bonus && (
           <BonusGameSection

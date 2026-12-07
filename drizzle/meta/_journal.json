@@ -162,6 +162,13 @@
       "when": 1795123748576,
       "tag": "0022_sloppy_kang",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796662560474,
+      "tag": "0023_furry_gambit",
+      "breakpoints": true
     }
   ]
 }
