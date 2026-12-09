@@ -10,9 +10,9 @@
  * when the count is odd, rotated so every team sits out equally.
  *
  * Teams rank on match wins, then game wins, then it's a genuine tie. Byes
- * stay on a player's own line but never count for the team: with uneven
- * sides the larger team would otherwise bank a free win every round.
- * OMW% is meaningless at the team level, so it plays no part.
+ * never count as wins (the standings leave them out of every player's line):
+ * with uneven sides the larger team would otherwise bank a free win every
+ * round. OMW% is meaningless at the team level, so it plays no part.
  */
 
 export type TeamSide = "a" | "b" | "c";
@@ -150,7 +150,6 @@ export function teamDraftSeatOrder(teams: string[][]): string[] {
 }
 
 export interface TeamRecord {
-  /** Match wins actually played — byes don't count for the team. */
   wins: number;
   losses: number;
   draws: number;
@@ -192,11 +191,7 @@ function compareRecords(x: TeamRecord, y: TeamRecord): number {
   return y.gameWins - x.gameWins;
 }
 
-/**
- * Team totals from per-player standings rows. Rows carry byes inside
- * `wins` / `gameWins` / `matchPoints` (a bye is a 2-0 win on the player's
- * own line); `byes` says how many to take back out for the team.
- */
+/** Team totals from per-player standings rows (which already leave byes out). */
 export function computeTeamStandings(
   rows: Array<{
     team: TeamSide | null;
@@ -207,7 +202,6 @@ export function computeTeamStandings(
     gameWins: number;
     gameLosses: number;
     gameDraws: number;
-    byes?: number;
   }>,
   teamCount: number = 2
 ): TeamStandings {
@@ -220,13 +214,12 @@ export function computeTeamStandings(
   for (const r of rows) {
     if (!r.team || !sides.includes(r.team)) continue;
     const t = records[r.team];
-    const byes = r.byes ?? 0;
     t.players += 1;
-    t.wins += r.wins - byes;
+    t.wins += r.wins;
     t.losses += r.losses;
     t.draws += r.draws;
-    t.matchPoints += r.matchPoints - byes * 3;
-    t.gameWins += r.gameWins - byes * 2;
+    t.matchPoints += r.matchPoints;
+    t.gameWins += r.gameWins;
     t.gameLosses += r.gameLosses;
     t.gameDraws += r.gameDraws;
   }

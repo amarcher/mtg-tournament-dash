@@ -201,6 +201,7 @@ export default async function PlayPage({
         wins: s.wins,
         losses: s.losses,
         draws: s.draws,
+        byes: s.byes,
         matchPoints: s.matchPoints,
         startingElo,
         endingElo: startingElo + eventDelta,

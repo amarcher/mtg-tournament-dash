@@ -439,6 +439,11 @@ export async function getEventStandings(eventId: string) {
     ? await db.select().from(games).where(inArray(games.matchId, matchIds))
     : [];
 
+  // A team-draft bye is just a seat out: it never counts as a win, for the
+  // team or on the player's own line (the larger team would otherwise bank a
+  // free win every round). Swiss keeps the MTR's bye-as-2-0-win.
+  const byesCount = event?.format !== "team_draft";
+  const byesSat = new Map<string, number>();
   const records = new Map<string, PlayerMatchRecord>();
   for (const p of roster) {
     records.set(p.playerId, {
@@ -457,7 +462,8 @@ export async function getEventStandings(eventId: string) {
     const a = records.get(m.playerAId);
     if (!a) continue;
     if (m.playerBId === null) {
-      a.byes += 1;
+      byesSat.set(m.playerAId, (byesSat.get(m.playerAId) ?? 0) + 1);
+      if (byesCount) a.byes += 1;
       continue;
     }
     const b = records.get(m.playerBId);
@@ -526,8 +532,8 @@ export async function getEventStandings(eventId: string) {
         avatarVictoryUrl: p.avatarVictoryUrl,
         avatarDefeatUrl: p.avatarDefeatUrl,
         opponentsFaced: r.opponents,
-        hasHadBye: r.byes > 0,
-        byes: r.byes,
+        hasHadBye: (byesSat.get(p.playerId) ?? 0) > 0,
+        byes: byesSat.get(p.playerId) ?? 0,
         opponentMatchWinPct: t.opponentMatchWinPct,
         gameWinPct: t.gameWinPct,
         opponentGameWinPct: t.opponentGameWinPct,

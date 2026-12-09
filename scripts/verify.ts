@@ -2702,8 +2702,13 @@ async function runThreeTeamDraftPass() {
     `team wins leave byes out: a=${ts.a.wins} b=${ts.b.wins} c=${ts.c.wins}`
   );
   assert(
-    standings.filter((s) => s.team === "b").reduce((n, s) => n + s.wins, 0) === 1,
-    "the Elves' bye still counts on its player's own line"
+    standings.filter((s) => s.team === "b").reduce((n, s) => n + s.wins, 0) === 0,
+    "the Elves' bye isn't a win on its player's own line either"
+  );
+  assert(
+    standings.reduce((n, s) => n + s.byes, 0) === 3 &&
+      standings.every((s) => s.wins + s.losses + s.draws + s.byes === 3),
+    "every player's line is matches played plus byes sat, three rounds each"
   );
   assert(
     ts.order.join("") === "cab" && ts.places.c === 1 && ts.places.a === 2 && ts.places.b === 3,

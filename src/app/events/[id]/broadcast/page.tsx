@@ -68,6 +68,7 @@ export default async function BroadcastPage({
             wins: s.wins,
             losses: s.losses,
             draws: s.draws,
+            byes: s.byes,
             matchPoints: s.matchPoints,
             startingElo,
             endingElo: startingElo + eventDelta,

@@ -14,6 +14,8 @@ export type FinalRankingPlayer = {
   wins: number;
   losses: number;
   draws: number;
+  /** Rounds sat out. In a team draft they're not in the record above. */
+  byes: number;
   matchPoints: number;
   startingElo: number;
   endingElo: number;
@@ -430,7 +432,9 @@ function RankedCard({
           >
             {player.wins}-{player.losses}-{player.draws}
             <span className="ml-1.5 text-zinc-400">
-              · {player.matchPoints} pts
+              · {teams && player.byes > 0
+                ? player.byes === 1 ? "1 bye" : `${player.byes} byes`
+                : `${player.matchPoints} pts`}
             </span>
           </div>
           <div
