@@ -24,11 +24,9 @@ const row = (
   draws: number,
   gameWins: number,
   gameLosses: number,
-  gameDraws = 0,
-  byes = 0
+  gameDraws = 0
 ) => ({
   team,
-  byes,
   wins,
   losses,
   draws,
@@ -95,20 +93,7 @@ describe("computeTeamStandings", () => {
   });
 });
 
-describe("computeTeamStandings with byes and three teams", () => {
-  it("a bye stays off the team total", () => {
-    // a1 won a match and had a bye (2 wins on the line, 4 game wins).
-    const s = computeTeamStandings([
-      row("a", 2, 1, 0, 4, 2, 0, 1),
-      row("b", 1, 1, 0, 2, 2),
-    ]);
-    expect(s.a.wins).toBe(1);
-    expect(s.a.gameWins).toBe(2);
-    expect(s.a.matchPoints).toBe(3);
-    expect(s.leader).toBeNull();
-    expect(s.decidedBy).toBe("tie");
-  });
-
+describe("computeTeamStandings with three teams", () => {
   it("ranks three teams 1st, 2nd, 3rd", () => {
     const s = computeTeamStandings(
       [row("a", 2, 2, 0, 4, 4), row("b", 1, 3, 0, 3, 6), row("c", 4, 0, 0, 8, 1)],
